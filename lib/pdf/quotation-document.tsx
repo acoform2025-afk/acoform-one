@@ -103,7 +103,10 @@ export type PdfQuotation = {
   delivery_place?: string | null;  // accessories quotation: where the material is delivered
   application?: string | null;     // accessories quotation: what it is used for ("Aluminium Formwork")
 };
-export type QuoteOptions = { labels: [string, string]; blocks: { name: string; area: number[] }[]; note?: string };
+export type QuoteOptions = { labels: [string, string]; blocks: { name: string; area: number[] }[]; note?: string; columns?: ColumnSchedRow[]; columnsNote?: string };
+/** The column / wall schedule behind a column (vertical) quotation: marks, size, nos, perimeter and height of each group —
+ *  printed under the price schedule so the client sees how the area is worked out. */
+export type ColumnSchedRow = { element?: string; marks: string; size: string; nos: number; perimeter: number; height: number };
 
 export type PdfLine = {
   id: string; line_type: string; description: string | null; unit: string | null; quantity: number;
@@ -261,6 +264,48 @@ function OptionsSchedule({ q, o }: { q: PdfQuotation; o: QuoteOptions }) {
   );
 }
 
+
+function ColumnScheduleTable({ rows, note }: { rows: ColumnSchedRow[]; note?: string }) {
+  const W = { sr: "5%", el: "14%", mk: "29%", sz: "11%", n: "6%", pe: "11%", tp: "12%", ar: "12%" };
+  const tp = rows.reduce((a, r) => a + r.nos * r.perimeter, 0), ar = rows.reduce((a, r) => a + r.nos * r.perimeter * r.height, 0);
+  return (
+    <View>
+      <Text style={s.h2}>COLUMN SCHEDULE &amp; AREA WORKING</Text>
+      <View style={s.table}>
+        <View style={s.thead} wrap={false}>
+          <Text style={[s.cell, { width: W.sr }, s.center]}>Sr.</Text>
+          <Text style={[s.cell, { width: W.el }]}>Element</Text>
+          <Text style={[s.cell, { width: W.mk }]}>Marks</Text>
+          <Text style={[s.cell, { width: W.sz }, s.center]}>Size (mm)</Text>
+          <Text style={[s.cell, { width: W.n }, s.right]}>Nos</Text>
+          <Text style={[s.cell, { width: W.pe }, s.right]}>Perimeter each (m)</Text>
+          <Text style={[s.cell, { width: W.tp }, s.right]}>Total perimeter (m)</Text>
+          <Text style={[s.cell, { width: W.ar }, s.right]}>Area (Sqm) = perim. × ht.</Text>
+        </View>
+        {rows.map((r, i) => (
+          <View key={i} style={i % 2 ? [s.tr, s.alt] : s.tr} wrap={false}>
+            <Text style={[s.cell, { width: W.sr }, s.center]}>{i + 1}</Text>
+            <Text style={[s.cell, { width: W.el }]}>{r.element ?? "Column"}</Text>
+            <Text style={[s.cell, { width: W.mk }]}>{r.marks}</Text>
+            <Text style={[s.cell, { width: W.sz }, s.center]}>{r.size}</Text>
+            <Text style={[s.cell, { width: W.n }, s.right]}>{r.nos}</Text>
+            <Text style={[s.cell, { width: W.pe }, s.right]}>{num(r.perimeter)}</Text>
+            <Text style={[s.cell, { width: W.tp }, s.right]}>{num(r.nos * r.perimeter)}</Text>
+            <Text style={[s.cell, { width: W.ar }, s.right]}>{num(r.nos * r.perimeter * r.height)}</Text>
+          </View>
+        ))}
+        <View style={[s.tr, s.bold, { backgroundColor: LIGHT }]} wrap={false}>
+          <Text style={[s.cell, { width: "59%" }, s.right]}>Total</Text>
+          <Text style={[s.cell, { width: W.n }, s.right]}>{rows.reduce((a, r) => a + r.nos, 0)}</Text>
+          <Text style={[s.cell, { width: W.pe }]}> </Text>
+          <Text style={[s.cell, { width: W.tp }, s.right]}>{num(tp)}</Text>
+          <Text style={[s.cell, { width: W.ar }, s.right]}>{num(ar)}</Text>
+        </View>
+      </View>
+      {note ? <Text style={[s.small, { marginTop: 3 }]}>{note}</Text> : null}
+    </View>
+  );
+}
 function QuickSchedule({ q }: { q: PdfQuotation }) {
   const o = q.options;
   if (o && Array.isArray(o.blocks) && o.blocks.length && Array.isArray(o.labels) && o.labels.length === 2) return <OptionsSchedule q={q} o={o} />;
@@ -596,6 +641,7 @@ export function QuotationDocument({ q, lines, company, media = { photos: [], log
           </Text>
         ) : null}
         <Text style={[s.small, { marginTop: 3 }]}>Note :- {SCHEDULE_NOTE}</Text>
+        {q.options && Array.isArray(q.options.columns) && q.options.columns.length ? <ColumnScheduleTable rows={q.options.columns} note={q.options.columnsNote} /> : null}
 
         <View style={s.cols} wrap={false}>
           <View style={{ flex: 1.1 }}>
