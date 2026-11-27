@@ -25,7 +25,7 @@ export type Shape = {
 };
 /** Door / window / loft defaults (mm). */
 export const OPENING_DEFAULTS = { doorH: 2100, windowH: 1200, windowSill: 900, loftT: 75, loftLvl: 2100 };
-export type ColumnRow = { w_mm: number; d_mm: number; qty: number };
+export type ColumnRow = { w_mm: number; d_mm: number; qty: number; round?: number };   // round: 1 = round column, w_mm its diameter
 /** Beam sides to shutter: side length (both sides) × (depth − slab). The beam bottom is already in the slab area. */
 /**
  * Beam row. sides: 2 = internal beam (both sides below the slab), 1 = one side (edge beam inner side, or when the
@@ -428,10 +428,11 @@ export function computeTotals(t: Takeoff, auto?: DxfAuto | null, companyRules?: 
     }
   }
   for (const c of t.columns) {
-    const q = Math.max(0, Math.round(c.qty || 0)); if (!q || c.w_mm <= 0 || c.d_mm <= 0) continue;
-    const per = 2 * (c.w_mm + c.d_mm) / 1000;
-    colCount += q; colPerimeter += per * q; colFoot += (c.w_mm * c.d_mm) / 1e6 * q; colArea += per * q * H; addSize(c.w_mm / 1000, c.d_mm / 1000, q);
-    items.push({ code: code("C"), group: "column", label: `${q} × column ${c.w_mm}×${c.d_mm}`, calc: `${q} × ${n2(per)} m × ${n3(H)} m`, area: per * q * H });
+    const q = Math.max(0, Math.round(c.qty || 0)); const rnd = Number(c.round) === 1;
+    if (!q || c.w_mm <= 0 || (!rnd && c.d_mm <= 0)) continue;
+    const per = rnd ? Math.PI * c.w_mm / 1000 : 2 * (c.w_mm + c.d_mm) / 1000;
+    colCount += q; colPerimeter += per * q; colFoot += (rnd ? Math.PI * c.w_mm * c.w_mm / 4 : c.w_mm * c.d_mm) / 1e6 * q; colArea += per * q * H; addSize(c.w_mm / 1000, (rnd ? c.w_mm : c.d_mm) / 1000, q);
+    items.push({ code: code("C"), group: "column", label: rnd ? `${q} × round column ${c.w_mm} dia` : `${q} × column ${c.w_mm}×${c.d_mm}`, calc: `${q} × ${n2(per)} m × ${n3(H)} m`, area: per * q * H });
   }
   let extraArea = 0;
   for (const b of t.beams) {

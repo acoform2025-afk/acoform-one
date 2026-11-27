@@ -12,7 +12,7 @@ import { createClient } from "@/lib/supabase/client";
 import { ScopePanel } from "./scope-panel";
 import { BuildingPanel, type SiblingPlan } from "./building-panel";
 import { parseLevelName, readBuilding, type Building } from "@/lib/floor-plans/building";
-import { perimeterByLevel } from "@/lib/floor-plans/column-schedule";
+import { columnSchedules, columnsAtStorey, dimColumnSchedules, dimGridSchedules, groupColumnSchedules, perimeterByLevel, rowStorey, colPerimeterMm, sizesAtLevel, type ColumnSchedule } from "@/lib/floor-plans/column-schedule";
 import { alignFitAuto, linkFor, mergeStructural } from "@/lib/floor-plans/structural-link";
 import { doorHeightFromTexts, slabFromNotes } from "@/lib/floor-plans/dxf";
 import { EMPTY_DICT, layerKey, learnedRole, type Dictionary } from "@/lib/floor-plans/vocab";
@@ -20,7 +20,7 @@ import type { ProjectFacts } from "@/lib/floor-plans/project-facts";
 import { teachDrawing } from "../dictionary-actions";
 import { measureQuestions } from "@/lib/floor-plans/questions";
 import {
-  computeTotals, emptyTakeoff, fmtArea, fmtLen, polyArea, shapeMeasure, stairBreakdown, UNIT_TO_M, type StairRow,
+  computeTotals, emptyTakeoff, fmtArea, fmtLen, polyArea, shapeMeasure, stairBreakdown, UNIT_TO_M, type StairRow, type ColumnRow,
   type DxfAuto, type DxfUnits, type LayerRole, type Pt, type Shape, type ShapeKind, type Takeoff, type Totals,
 } from "@/lib/floor-plans/calc";
 import { drawingParts, dxfAuto, dxfFrame, drawDxf, drawingSection, floorInfoFromTexts, planCandidates, typicalPart, readDxf, ROLE_COLOR, separateAreas, snapPoints, type DxfModel, type PartKind } from "@/lib/floor-plans/dxf";
@@ -360,6 +360,35 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
     return dxfAuto(modelRef.current, t.dxf.layerRoles, UNIT_TO_M[t.dxf.units], keep, mo, f ? separateAreas(t.shapes, f) : [], { minWallMm: Number(t.params.minWallMm) || 0, dict, projectBeams: project?.beams });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDxf, t.dxf, size, t.params.minOpeningM2, t.params.minWallMm, rules.minOpeningM2, t.shapes.filter((s) => s.kind === "separate").map((s) => s.pts.join(";")).join("|"), project]);
+
+  // the column schedule: this drawing's own (a schedule-only drawing), else the one read from the project's drawings
+  const [schedPick, setSchedPick] = useState<string | null>(null);
+  const { schedStoreys, schedBig, schedFrom } = useMemo(() => {
+    let schs: ColumnSchedule[] = []; let from = "";
+    const tx = isDxf && size && modelRef.current ? modelRef.current.texts ?? [] : [];
+    if (tx.length) {
+      const u = UNIT_TO_M[t.dxf?.units ?? modelRef.current!.units];
+      schs = columnSchedules(tx, u).filter((c) => c.rows.some((r) => r.from || r.to));
+      if (!schs.length) schs = dimColumnSchedules(tx, u).filter((c) => c.rows.some((r) => r.from || r.to));
+      if (!schs.length) schs = dimGridSchedules(tx, u).filter((c) => c.rows.some((r) => r.from || r.to));
+      if (!schs.length) schs = groupColumnSchedules(tx, u);
+      if (schs.length) from = "this drawing";
+    }
+    if (!schs.length && project?.columns?.length) { schs = project.columns; from = `"${project.columnsFrom}"`; }
+    const seen = new Map<string, { key: string; label: string; nos: number; perMm: number; rows: ColumnRow[]; rank: number }>();
+    for (const sch of schs) for (const row of sch.rows) {
+      const st = rowStorey(row); if (!st) continue;
+      const key = `${st.kind}${st.no ?? ""}`; if (seen.has(key)) continue;
+      const rows = columnsAtStorey(schs, st); if (!rows.length) continue;
+      let perMm = 0; for (const s2 of schs) { const sz = sizesAtLevel(s2, st.kind, st.no); if (sz) perMm += Object.values(sz).reduce((a, c) => a + colPerimeterMm(c), 0); }
+      const word = row.to && (row.to.kind === "headroom" || row.to.kind === "terrace") ? `Up to ${row.label.toLowerCase()}` : st.kind === "basement" ? `${st.no ?? 1}${["th", "st", "nd", "rd"][(st.no ?? 1) > 3 ? 0 : st.no ?? 1]} basement` : st.kind === "ground" ? "Ground floor" : st.kind === "floor" ? `${st.no}${["th", "st", "nd", "rd"][(st.no ?? 0) % 10 > 3 || ((st.no ?? 0) % 100 >= 11 && (st.no ?? 0) % 100 <= 13) ? 0 : (st.no ?? 0) % 10]} floor` : row.label;
+      const rank = st.kind === "basement" ? -(st.no ?? 1) : st.kind === "ground" ? 0 : st.kind === "floor" ? st.no ?? 0 : 999;
+      seen.set(key, { key, label: word, nos: rows.reduce((a, r) => a + r.qty, 0), perMm, rows, rank });
+    }
+    const list = [...seen.values()].sort((a, b) => a.rank - b.rank);
+    let big = 0; list.forEach((o, i) => { if (o.perMm > list[big].perMm) big = i; });
+    return { schedStoreys: list, schedBig: big, schedFrom: from };
+  }, [isDxf, size, t.dxf?.units, project]);
   // the structural layout's beams, columns, sunk slabs and cut-outs merged onto this floor
   const auto: DxfAuto | null = useMemo(() => {
     if (!ownAuto || !t.dxf || !structural || t.structural?.planId !== structural.planId) return ownAuto;
@@ -1224,11 +1253,22 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
           </Panel>
         ) : null}
 
-        <Panel title="Columns by size" hint="Add columns you didn't draw (typed from the column schedule).">
+        <Panel title="Columns by size" hint="Add columns you didn't draw (typed from the column schedule). Round column: Round 1, Width = diameter.">
+          {schedStoreys.length && canEdit ? (
+            <div className="mb-2 rounded border border-graphite-200 bg-graphite-50 p-2 text-xs">
+              <p className="mb-1 text-graphite-700">Column schedule found{schedFrom ? ` (${schedFrom})` : ""}: {schedStoreys.length} storeys. Fill the columns of one storey:</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <select className="rounded border border-graphite-300 px-1 py-0.5" value={schedPick ?? schedStoreys[schedBig]?.key ?? ""} onChange={(e) => setSchedPick(e.target.value)}>
+                  {schedStoreys.map((o, i) => <option key={o.key} value={o.key}>{o.label} — {o.nos} nos, {(o.perMm / 1000).toFixed(1)} m{i === schedBig ? " (biggest)" : ""}</option>)}
+                </select>
+                <button type="button" className="text-brand-orange hover:underline" onClick={() => { const o = schedStoreys.find((q) => q.key === (schedPick ?? schedStoreys[schedBig]?.key)); if (o) update((p) => ({ ...p, columns: o.rows })); }}>Fill from the schedule</button>
+              </div>
+            </div>
+          ) : null}
           <RowsEditor
             rows={t.columns} disabled={!canEdit}
-            cols={[{ k: "w_mm", label: "Width mm" }, { k: "d_mm", label: "Depth mm" }, { k: "qty", label: "Nos." }]}
-            blank={{ w_mm: 230, d_mm: 600, qty: 1 }}
+            cols={[{ k: "w_mm", label: "Width / dia mm" }, { k: "d_mm", label: "Depth mm" }, { k: "qty", label: "Nos." }, { k: "round", label: "Round (1)" }]}
+            blank={{ w_mm: 230, d_mm: 600, qty: 1, round: 0 }}
             onChange={(rows) => update((p) => ({ ...p, columns: rows }))}
           />
         </Panel>

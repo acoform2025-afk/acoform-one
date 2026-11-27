@@ -8,7 +8,7 @@ import type { DxfText } from "./dxf";
 import { parseLevelName, type LevelKind } from "./building";
 import { minOf, maxOf } from "@/lib/util/minmax";
 
-export type ColSize = { b: number; d: number };
+export type ColSize = { b: number; d: number; round?: boolean; asPlan?: boolean };   // round: b = diameter; asPlan: the second size is "AS PER PLAN" (taken = b)
 export type ColRow = { label: string; from?: { kind: LevelKind; no?: number }; to?: { kind: LevelKind; no?: number }; sizes: Record<string, ColSize> };
 export type ColumnSchedule = { marks: string[]; rows: ColRow[]; title?: string };
 
@@ -85,6 +85,7 @@ export function levelRange(label: string): { from?: ColRow["from"]; to?: ColRow[
     // "nth FL. ROOF SLAB" / "GROUND FL. ROOF SLAB": the slab over that floor = the next floor's level
     const over = /roof\s*slab|ceiling\s*slab/i.test(p) && !/^\s*roof\b|terrace/i.test(p);
     const l = parseLevelName(over ? p.replace(/roof\s*slab|ceiling\s*slab/gi, "slab") : p); if (l.kind === "other" && !l.nos.length) return undefined;
+    if (l.kind === "basement") { const bn = p.match(/(\d)\s*(?:st|nd|rd|th)?\s*basement|basement\s*-?\s*(\d)/i); if (bn) l.nos = [+(bn[1] ?? bn[2])]; }
     if (over) { if (l.kind === "basement") return l.nos[0] != null && l.nos[0] > 1 ? { kind: "basement" as LevelKind, no: l.nos[0] - 1 } : { kind: "ground" as LevelKind }; if (l.kind === "ground" || l.kind === "stilt") return { kind: "floor" as LevelKind, no: 1 }; if (l.kind === "floor" && l.nos[0] != null) return { kind: "floor" as LevelKind, no: l.nos[0] + 1 }; }
     return { kind: l.kind, no: l.nos[0] };
   };
@@ -108,6 +109,9 @@ export function sizesAtLevel(sch: ColumnSchedule, kind: LevelKind, no?: number):
     if (r >= a && r < (Number.isFinite(b) ? b : Infinity)) { out = out ?? {}; for (const [k, v] of Object.entries(row.sizes)) if (!out[k]) out[k] = v; }
   }
   // a level the schedule skips (its row not read, or "same as below"): the nearest row below it, up to 3 levels down
+  // the schedule stops at its top row's slab ("up to the 1st basement roof slab"): no column above it
+  const tops = sch.rows.map((row) => (row.to ? rank(row.to.kind, row.to.no) : NaN)).filter(Number.isFinite);
+  if (!out && tops.length && r >= maxOf(tops) && !sch.rows.some((row) => !row.to && row.from)) return null;
   if (!out) {
     const below = sch.rows.filter((row) => row.from && Number.isFinite(rank(row.from.kind, row.from.no)) && rank(row.from.kind, row.from.no) <= r && r - rank(row.from.kind, row.from.no) <= 3)
       .sort((x, y) => rank(y.from!.kind, y.from!.no) - rank(x.from!.kind, x.from!.no))[0];
@@ -116,13 +120,16 @@ export function sizesAtLevel(sch: ColumnSchedule, kind: LevelKind, no?: number):
   return out;
 }
 
+/** Perimeter of one column (mm): a round one π × diameter. */
+export const colPerimeterMm = (c: ColSize) => (c.round ? Math.PI * c.b : 2 * (c.b + c.d));
+
 /** One line for the read-out: "28 columns · sizes change at 2nd, 7th and 13th floor". */
 export function scheduleSummary(sch: ColumnSchedule): string {
   const changes: string[] = [];
   const rows = sch.rows.filter((r) => r.from || r.to);     // footing / unlabelled rows under the grid are not levels
   for (let i = 1; i < rows.length; i++) {
     const a = rows[i - 1].sizes, b = rows[i].sizes;
-    const diff = Object.keys(b).some((k) => a[k] && (a[k].b !== b[k].b || a[k].d !== b[k].d));
+    const diff = Object.keys(b).some((k) => a[k] && (a[k].b !== b[k].b || a[k].d !== b[k].d || !!a[k].round !== !!b[k].round));
     const w = rows[i].from ? levelWord(rows[i].from!) : rows[i].to ? `up to ${levelWord(rows[i].to!)}` : "";
     if (diff && w && !changes.includes(w)) changes.push(w);
   }
@@ -136,7 +143,7 @@ export function perimeterByLevel(sch: ColumnSchedule, levels: { key: string; kin
   const out: Record<string, number> = {};
   for (const l of levels) {
     const sz = sizesAtLevel(sch, l.kind, l.no); if (!sz) continue;
-    out[l.key] = Object.values(sz).reduce((s, c) => s + 2 * (c.b + c.d), 0);
+    out[l.key] = Object.values(sz).reduce((s, c) => s + colPerimeterMm(c), 0);
   }
   return out;
 }
@@ -249,4 +256,110 @@ export function dimGridSchedules(textsIn: DxfText[], unitToM: number): ColumnSch
     if (rows.length >= 3 && markSet.size >= 3) out.push({ marks: [...markSet].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), rows, title: "column schedule (dimensioned grid)" });
   }
   return out;
+}
+
+/**
+ * Column schedules drawn by GROUPS (the "SCHEDULE OF COLUMN REDUCTION" style): one table column per group of marks
+ * — the marks listed in one cell ("C2,C4,C5,C7,C11,C12,C16", above or below the grid, often with "GROUP-4" by it) —
+ * and one row per storey, the slab it goes up to written at the left ("(3rd BASEMENT ROOF SLAB)", "(GROUND FLOOR
+ * ROOF SLAB)"), the size in each cell: "1000 x 1000", round "1000Ø" / "Ø1000" / "1000 DIA", or "1000 x AS PER PLAN".
+ * Every mark of a group takes the group's size; the number of columns is the number of marks listed.
+ */
+const MARK_ANY = /^(?:C|SC|BC|PC|SW|LW|CW|RW|CL|COL)[-_]?\d{1,3}[A-Z]?$/i;
+const DIA = /^(?:[ØøΦφ⌀]\s*(\d{3,4})|(\d{3,4})\s*(?:[ØøΦφ⌀]|mm\s*dia\.?|dia\.?))$/i;
+const AS_PLAN = /^(\d{3,4})\s*[xX×*]\s*as\s*per\s*(?:plan|drg|drawing)$/i;
+export function groupColumnSchedules(textsIn: DxfText[], unitToM: number): ColumnSchedule[] {
+  const texts = textsIn.map((t) => ({ ...t, text: t.text.replace(/\\[A-Za-z]/g, "").replace(/%%c/gi, "Ø").replace(/\s+/g, " ").trim() }));
+  const listOf = (s: string) => { const p = s.split(/\s*[,&]\s*|\s+and\s+/i).map((q) => q.trim().toUpperCase().replace(/[-_ ]/g, "")).filter(Boolean); return p.length && p.every((q) => MARK_ANY.test(q)) ? p : null; };
+  const cells = texts.filter((t) => t.h > 0 && listOf(t.text)).map((t) => ({ t, marks: listOf(t.text)! }));
+  if (!cells.length) return [];
+  // lines of mark cells (one table's header / footer)
+  const lines: (typeof cells)[] = [];
+  for (const c of cells.sort((a, b) => a.t.x - b.t.x)) {
+    const L = lines.find((l) => Math.abs(l[0].t.y - c.t.y) <= Math.max(l[0].t.h, c.t.h) * 1.5);
+    if (L) L.push(c); else lines.push([c]);
+  }
+  // two tables side by side on one line: split where the gap between cells is far wider than the usual pitch
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]; if (l.length < 3) continue;
+    const gaps = l.slice(1).map((c, k) => c.t.x - l[k].t.x), med = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
+    const cut = gaps.findIndex((g) => g > med * 1.6);
+    if (cut >= 0) { lines.splice(i, 1, l.slice(0, cut + 1), l.slice(cut + 1)); i--; }
+  }
+  const sizeOf = (s: string): ColSize | null => {
+    let m = s.match(SIZE); if (m) return { b: Math.min(+m[1], +m[2]), d: Math.max(+m[1], +m[2]) };
+    m = s.match(DIA); if (m) { const v = +(m[1] ?? m[2]); return { b: v, d: v, round: true }; }
+    m = s.match(AS_PLAN); if (m) return { b: +m[1], d: +m[1], asPlan: true };
+    return null;
+  };
+  const sizesAll = texts.filter((t) => t.kind !== "dim" && sizeOf(t.text));   // a cell's written size, not the dimensions of the section drawn in it
+  const LABEL = /slab|lvl|level|floor|basement|foundation|footing|plinth|terrace|roof|ground|cabin|o\.?h\.?w\.?t|machine/i;
+  const out: ColumnSchedule[] = [];
+  for (const L of lines) {
+    const n = L.reduce((s, c) => s + c.marks.length, 0);
+    const h = L[0].t.h, y0 = L.reduce((s, c) => s + c.t.y, 0) / L.length;
+    const xs = L.map((c) => c.t.x);
+    const pitch = xs.length > 1 ? (maxOf(xs) - minOf(xs)) / (xs.length - 1) : 22 * h;
+    // a short table (2 groups) only when its line is headed "COLUMN …" at the left
+    const headed = texts.some((t) => /^column/i.test(t.text) && t.x < minOf(xs) && t.x > minOf(xs) - pitch * 3 && Math.abs(t.y - y0) <= pitch * 0.5);
+    if (L.length < 3 && !(headed && L.length >= 1)) continue;
+    if (n < 2) continue;
+    const left = minOf(xs) - pitch * 0.6, right = maxOf(xs) + pitch * 0.6;
+    // the table runs up or down from the mark line until another mark line over the same x span
+    const others = lines.filter((o) => o !== L && o.length >= 1 && maxOf(o.map((c) => c.t.x)) >= left && minOf(o.map((c) => c.t.x)) <= right).map((o) => o[0].t.y);
+    const span = 80 / unitToM;
+    const top = minOf(others.filter((y) => y > y0 + h).concat([y0 + span])), bot = maxOf(others.filter((y) => y < y0 - h).concat([y0 - span]));
+    const sz = sizesAll.filter((t) => t.x >= left && t.x <= right && t.y < top && t.y > bot);
+    if (sz.length < 3) continue;
+    const bandsM = new Map<number, typeof sz>();
+    for (const t of sz) { const k = Math.round(t.y / Math.max(1, t.h * 3)); bandsM.set(k, [...(bandsM.get(k) ?? []), t]); }
+    const bands = [...bandsM.values()].map((r) => ({ y: r.reduce((s, t) => s + t.y, 0) / r.length, cells: r })).sort((a, b) => a.y - b.y);
+    const rowPitch = bands.length > 1 ? (bands[bands.length - 1].y - bands[0].y) / (bands.length - 1) : 10 * h;
+    const labs = texts.filter((t) => LABEL.test(t.text) && t.text.length <= 60 && !/\blap\b/i.test(t.text) && t.x < minOf(xs) - pitch * 0.12 && t.x > minOf(xs) - pitch * 4 && t.y < top && t.y > bot);
+    const rows: ColRow[] = []; let prevTo: ColRow["to"];
+    for (const b of bands) {
+      const lab = labs.map((t) => ({ t, d: Math.abs(t.y - b.y) })).filter((q) => q.d <= rowPitch * 0.6).sort((a, c) => a.d - c.d)[0]?.t;
+      const label = lab ? lab.text.replace(/[()]/g, " ").replace(/\s+/g, " ").trim() : "";
+      const sizes: Record<string, ColSize> = {};
+      for (const t of b.cells) {
+        let best = 0; for (let i = 1; i < xs.length; i++) if (Math.abs(xs[i] - t.x) < Math.abs(xs[best] - t.x)) best = i;
+        if (Math.abs(xs[best] - t.x) > pitch * 0.6) continue;
+        const v = sizeOf(t.text)!; for (const mk of L[best].marks) if (!sizes[mk]) sizes[mk] = v;
+      }
+      if (!Object.keys(sizes).length) continue;
+      // "(X ROOF SLAB)" = the column up to that slab: the storey X; "A TO B" is a range
+      const rg = /\bto\b/i.test(label) ? levelRange(label) : label ? levelRange(`up to ${label}`) : {};
+      const to = rg.to, from = rg.from ?? prevTo;
+      rows.push({ label: label || "(no level written)", ...(from ? { from } : {}), ...(to ? { to } : {}), sizes });
+      if (to) prevTo = to;
+    }
+    if (!rows.some((r) => r.from || r.to)) continue;
+    out.push({ marks: [...new Set(L.flatMap((c) => c.marks))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), rows, title: "column schedule (groups of marks)" });
+  }
+  return out;
+}
+
+/** The storey a schedule row stands for: its "from" level, else the one under its "to" (a row "up to the 3rd
+ *  basement roof slab" is the 3rd basement). */
+export function rowStorey(row: ColRow): { kind: LevelKind; no?: number } | null {
+  if (row.from) return row.from;
+  const t = row.to; if (!t) return null;
+  if (t.kind === "basement") return { kind: "basement", no: (t.no ?? 1) + 1 };
+  if (t.kind === "ground") return { kind: "basement", no: 1 };
+  if (t.kind === "floor") return (t.no ?? 1) <= 1 ? { kind: "ground" } : { kind: "floor", no: (t.no ?? 1) - 1 };
+  return null;
+}
+
+/** Columns of one storey from every schedule, grouped by size: what the "Columns by size" table takes. */
+export function columnsAtStorey(schs: ColumnSchedule[], st: { kind: LevelKind; no?: number }): { w_mm: number; d_mm: number; qty: number; round?: number }[] {
+  const by = new Map<string, { w_mm: number; d_mm: number; qty: number; round?: number }>();
+  for (const sch of schs) {
+    const sz = sizesAtLevel(sch, st.kind, st.no); if (!sz) continue;
+    for (const c of Object.values(sz)) {
+      const k = `${c.b}x${c.d}${c.round ? "R" : ""}`;
+      const e = by.get(k) ?? { w_mm: c.b, d_mm: c.round ? c.b : c.d, qty: 0, ...(c.round ? { round: 1 } : {}) };
+      e.qty++; by.set(k, e);
+    }
+  }
+  return [...by.values()].sort((a, b) => b.qty - a.qty);
 }
