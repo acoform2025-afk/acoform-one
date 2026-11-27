@@ -62,6 +62,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     // coloured plan + 3D view from the drawing (DXF plans); picture fallback for PDF / image plans
     let geo: PdfFloorPlan["geo"] = null; let unitToM = 0.001;
     const tk = fp.takeoff as Takeoff | null;
+    // a quotation for the plan's "thin walls in blockwork" option (its area = that option's): the 3D and the area shown follow that option
+    const wo = (t as unknown as { wall_options?: { all: { quote: number }; thin: { quote: number }; limitMm: number } }).wall_options;
+    const qa = Number(q.total_area_sqm) || 0;
+    const thinOpt = !!wo && planIds.length === 1 && Math.abs(qa - wo.thin.quote) < 0.5 && Math.abs(wo.all.quote - wo.thin.quote) >= 0.5;
     if (fp.source_kind === "dxf" && tk?.dxf && Array.isArray(tk.shapes)) {
       let model = models.get(fp.file_path) ?? null;
       if (!models.has(fp.file_path)) { const { data: blob } = await supabase.storage.from("floor-plans").download(fp.file_path); try { model = blob ? readDxf(await dxfTextFromBlob(blob)) : null; } catch { model = null; } models.set(fp.file_path, model); }
@@ -69,7 +73,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         const reg = tk.dxf.region, f = dxfFrame(model, 2400);
         const keep = reg ? (p: { pts: [number, number][] }) => p.pts.every((qq) => { const [x, y] = f.toPx(qq); return x >= reg[0] && x <= reg[2] && y >= reg[1] && y <= reg[3]; }) : undefined;
         unitToM = UNIT_TO_M[tk.dxf.units] ?? 0.001;
-        const auto: DxfAuto = dxfAuto(model, tk.dxf.layerRoles, unitToM, keep, tk.params.minOpeningM2 != null && String(tk.params.minOpeningM2) !== "" ? Number(tk.params.minOpeningM2) : mr.minOpeningM2, separateAreas(tk.shapes, f), { minWallMm: Number(tk.params.minWallMm) || 0 });
+        const auto: DxfAuto = dxfAuto(model, tk.dxf.layerRoles, unitToM, keep, tk.params.minOpeningM2 != null && String(tk.params.minOpeningM2) !== "" ? Number(tk.params.minOpeningM2) : mr.minOpeningM2, separateAreas(tk.shapes, f), { minWallMm: thinOpt ? wo!.limitMm : Number(tk.params.minWallMm) || 0 });
         geo = sheetGeo(auto);
       }
     }
@@ -81,7 +85,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     }
     plans.push({
       // the quotation shows one figure: the quoted area — no split into slab / walls / columns / beams, no 'add %' line, no element list
-      name: fp.name, image, geo, rows: [["Formwork area (typical floor basis)", fmtArea((t as unknown as Partial<Totals>).quote_area)]],
+      name: fp.name, image, geo, rows: [[thinOpt ? `Formwork area (typical floor basis, walls under ${wo!.limitMm} mm in blockwork)` : "Formwork area (typical floor basis)", fmtArea(thinOpt ? wo!.thin.quote : (t as unknown as Partial<Totals>).quote_area)]],
       dims: { floorMm: Math.round((pr.floorHeight ?? 3) * 1000), slabMm: pr.slabMm ?? 150, beamMm: pr.beamDepthMm ?? 600, parapetMm: pr.parapetMm ?? 900, unitToM, thin: (Number(pr.minWallMm) || 0) > 75 },
       rules: mr.printOnQuote ? describeRules(mr) : undefined,
       items: undefined,
