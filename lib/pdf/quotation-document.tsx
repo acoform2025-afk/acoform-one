@@ -199,13 +199,15 @@ function GstAndTotal({ q }: { q: PdfQuotation }) {
 }
 
 /** "Title; Block A: 4675 Sqm; Block C: 8810 Sqm" → title + one line per block (only when the blocks add up to the total area). */
-export function quickBlocks(desc: string | null, total: number | null): { title: string; blocks: { name: string; area: number; rate?: number }[] } {
+// "Columns 450 x 1050 (15 nos) | C1, C2, C5 … perimeter 45.00 m x 3.00 m": the part after " | " is printed small under the name
+const nameDetail = (raw: string) => { const [n, ...d] = raw.split(/\s+\|\s+/); return d.length ? { name: n.trim(), detail: d.join(" | ").trim() } : { name: raw.trim() }; };
+export function quickBlocks(desc: string | null, total: number | null): { title: string; blocks: { name: string; area: number; rate?: number; detail?: string }[] } {
   const parts = (desc ?? "").split(/\n|;/).map((x) => x.trim()).filter(Boolean);
-  const blocks: { name: string; area: number; rate?: number }[] = []; const rest: string[] = [];
+  const blocks: { name: string; area: number; rate?: number; detail?: string }[] = []; const rest: string[] = [];
   for (const p of parts) {
     // "Block A: 3,670 sqm" — or with its own rate: "Round columns: 75 sqm @ 12000" (a part priced differently)
-    const m = p.match(/^(.{1,60}?)\s*[:=–-]\s*([\d,]+(?:\.\d+)?)\s*(sq\.?\s*m(?:tr)?s?|sqm|m2|m²)?(?:\s*@\s*(?:rs\.?|₹|inr)?\s*([\d,]+(?:\.\d+)?)\s*(?:\/\s*(?:sq\.?\s*m(?:tr)?|sqm|m2|m²))?)?$/i);
-    if (m) blocks.push({ name: m[1].trim(), area: Number(m[2].replace(/,/g, "")), ...(m[4] ? { rate: Number(m[4].replace(/,/g, "")) } : {}) }); else rest.push(p);
+    const m = p.match(/^(.{1,240}?)\s*[:=–-]\s*([\d,]+(?:\.\d+)?)\s*(sq\.?\s*m(?:tr)?s?|sqm|m2|m²)?(?:\s*@\s*(?:rs\.?|₹|inr)?\s*([\d,]+(?:\.\d+)?)\s*(?:\/\s*(?:sq\.?\s*m(?:tr)?|sqm|m2|m²))?)?$/i);
+    if (m) blocks.push({ ...nameDetail(m[1]), area: Number(m[2].replace(/,/g, "")), ...(m[4] ? { rate: Number(m[4].replace(/,/g, "")) } : {}) }); else rest.push(p);
   }
   const sum = blocks.reduce((a, b) => a + b.area, 0);
   if (blocks.length < 2 || !total || Math.abs(sum - Number(total)) > 0.5) return { title: desc ?? "", blocks: [] };
@@ -274,12 +276,20 @@ function QuickSchedule({ q }: { q: PdfQuotation }) {
           <Text style={[s.cell, { width: "13%" }, s.right]}>Rate ({cs()}/Sqm)</Text>
           <Text style={[s.cell, { width: "22%" }, s.right]}>Amount</Text>
         </View>
+        {qb.blocks.some((b) => b.detail) && qb.title ? (
+          <View style={s.tr}>
+            <View style={[s.cell, { width: "100%" }]}>
+              <Text style={s.bold}>{qb.title}</Text>
+              <Text style={s.small}>{SET_LABEL[formworkKind(q.formwork_type)]} · measured on {q.formwork_type === "vertical" ? "vertical face" : "floor plate"} area</Text>
+            </View>
+          </View>
+        ) : null}
         {qb.blocks.map((b, i) => (
           <View key={i} style={s.tr}>
             <Text style={[s.cell, { width: "8%" }, s.center]}>{i + 1}</Text>
             <View style={[s.cell, { width: "44%" }]}>
-              <Text style={s.bold}>{qb.title || "Acoform Aluminium Formwork"} — {b.name}</Text>
-              <Text style={s.small}>{SET_LABEL[formworkKind(q.formwork_type)]} · measured on {q.formwork_type === "vertical" ? "vertical face" : "floor plate"} area</Text>
+              <Text style={s.bold}>{b.detail ? b.name : `${qb.title || "Acoform Aluminium Formwork"} — ${b.name}`}</Text>
+              {b.detail ? <Text style={s.small}>{b.detail}</Text> : <Text style={s.small}>{SET_LABEL[formworkKind(q.formwork_type)]} · measured on {q.formwork_type === "vertical" ? "vertical face" : "floor plate"} area</Text>}
             </View>
             <Text style={[s.cell, { width: "13%" }, s.right]}>{num(b.area)}</Text>
             <Text style={[s.cell, { width: "13%" }, s.right]}>{num(b.rate ?? rate, 0)}</Text>
