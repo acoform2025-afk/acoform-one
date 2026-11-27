@@ -199,12 +199,13 @@ function GstAndTotal({ q }: { q: PdfQuotation }) {
 }
 
 /** "Title; Block A: 4675 Sqm; Block C: 8810 Sqm" → title + one line per block (only when the blocks add up to the total area). */
-export function quickBlocks(desc: string | null, total: number | null): { title: string; blocks: { name: string; area: number }[] } {
+export function quickBlocks(desc: string | null, total: number | null): { title: string; blocks: { name: string; area: number; rate?: number }[] } {
   const parts = (desc ?? "").split(/\n|;/).map((x) => x.trim()).filter(Boolean);
-  const blocks: { name: string; area: number }[] = []; const rest: string[] = [];
+  const blocks: { name: string; area: number; rate?: number }[] = []; const rest: string[] = [];
   for (const p of parts) {
-    const m = p.match(/^(.{1,60}?)\s*[:=–-]\s*([\d,]+(?:\.\d+)?)\s*(sq\.?\s*m(?:tr)?s?|sqm|m2|m²)?$/i);
-    if (m) blocks.push({ name: m[1].trim(), area: Number(m[2].replace(/,/g, "")) }); else rest.push(p);
+    // "Block A: 3,670 sqm" — or with its own rate: "Round columns: 75 sqm @ 12000" (a part priced differently)
+    const m = p.match(/^(.{1,60}?)\s*[:=–-]\s*([\d,]+(?:\.\d+)?)\s*(sq\.?\s*m(?:tr)?s?|sqm|m2|m²)?(?:\s*@\s*(?:rs\.?|₹|inr)?\s*([\d,]+(?:\.\d+)?)\s*(?:\/\s*(?:sq\.?\s*m(?:tr)?|sqm|m2|m²))?)?$/i);
+    if (m) blocks.push({ name: m[1].trim(), area: Number(m[2].replace(/,/g, "")), ...(m[4] ? { rate: Number(m[4].replace(/,/g, "")) } : {}) }); else rest.push(p);
   }
   const sum = blocks.reduce((a, b) => a + b.area, 0);
   if (blocks.length < 2 || !total || Math.abs(sum - Number(total)) > 0.5) return { title: desc ?? "", blocks: [] };
@@ -281,8 +282,8 @@ function QuickSchedule({ q }: { q: PdfQuotation }) {
               <Text style={s.small}>{SET_LABEL[formworkKind(q.formwork_type)]} · measured on {q.formwork_type === "vertical" ? "vertical face" : "floor plate"} area</Text>
             </View>
             <Text style={[s.cell, { width: "13%" }, s.right]}>{num(b.area)}</Text>
-            <Text style={[s.cell, { width: "13%" }, s.right]}>{num(rate, 0)}</Text>
-            <Text style={[s.cell, { width: "22%" }, s.right]}>{rupee(b.area * rate)}</Text>
+            <Text style={[s.cell, { width: "13%" }, s.right]}>{num(b.rate ?? rate, 0)}</Text>
+            <Text style={[s.cell, { width: "22%" }, s.right]}>{rupee(b.area * (b.rate ?? rate))}</Text>
           </View>
         ))}
         <GstAndTotal q={q} />
@@ -558,7 +559,7 @@ export function QuotationDocument({ q, lines, company, media = { photos: [], log
         <View style={s.figures}>
           <View style={s.fig}><Text style={s.figK}>{qtyLabel}{hasOpts ? " (OPTION 1 / 2)" : ""}</Text><Text style={s.figV}>{num(q.total_area_sqm)} Sqm{hasOpts ? ` / ${num(opt2Area)} Sqm` : ""}</Text></View>
           {q.quotation_type === "quick" ? (
-            <View style={s.fig}><Text style={s.figK}>RATE</Text><Text style={s.figV}>{rupee(q.quick_rate_per_sqm)} / Sqm</Text></View>
+            <View style={s.fig}><Text style={s.figK}>RATE</Text><Text style={s.figV}>{(() => { const rs = [...new Set(quickBlocks(q.schedule_description, q.total_area_sqm).blocks.map((b) => b.rate ?? Number(q.quick_rate_per_sqm)))]; return rs.length > 1 ? `${rs.map((r) => rupee(r)).join(" / ")} / Sqm` : `${rupee(q.quick_rate_per_sqm)} / Sqm`; })()}</Text></View>
           ) : (
             <View style={s.fig}><Text style={s.figK}>SUBTOTAL</Text><Text style={s.figV}>{rupee(q.total_amount)}</Text></View>
           )}
