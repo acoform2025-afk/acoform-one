@@ -278,6 +278,7 @@ export function computeTotals(t: Takeoff, auto?: DxfAuto | null, companyRules?: 
   const minOpen = rules.minOpeningM2;
 
   let slabArea = 0, slabPer = 0, openArea = 0, openPer = 0, wallCentre = 0, wallFaces = 0, wallArea = 0, wallTopDrawn = 0;
+  let rectCols = 0, ecH = 0;   // rectangular columns (4 external corners each) × their height, for the EC angles
   let colCount = 0, colPerimeter = 0, colFoot = 0, colArea = 0, beamArea = 0, loftArea = 0, lintelAuto = 0;
   const sizes = new Map<string, number>();
   const addSize = (wm: number, dm: number, q: number) => {
@@ -304,6 +305,7 @@ export function computeTotals(t: Takeoff, auto?: DxfAuto | null, companyRules?: 
       } else if (s.kind === "column") {
         const h = hOf(s), a = m.perimeter * h;
         colCount += 1; colPerimeter += m.perimeter; colFoot += m.area; colArea += a;
+        rectCols += 1; ecH += h;
         const [w, d] = bboxSize(s.pts); addSize(w * mpp, d * mpp, 1);
         items.push({ code: code("C", s.label), group: "column", label: `Column ${Math.round(w * mpp * 1000)}×${Math.round(d * mpp * 1000)}`, calc: `${n2(m.perimeter)} m × ${n3(h)} m`, area: a });
       } else if (s.kind === "beam") {
@@ -378,6 +380,7 @@ export function computeTotals(t: Takeoff, auto?: DxfAuto | null, companyRules?: 
     }
     for (const c of auto.columns) {
       colCount += 1; colPerimeter += c.perimeter; colFoot += c.area; colArea += c.perimeter * H; addSize(c.w, c.d, 1);
+      if (!c.round) { rectCols += 1; ecH += H; }
     }
     if (auto.columns.length) {
       const per = auto.columns.reduce((x, c) => x + c.perimeter, 0);
@@ -433,6 +436,13 @@ export function computeTotals(t: Takeoff, auto?: DxfAuto | null, companyRules?: 
     const per = rnd ? Math.PI * c.w_mm / 1000 : 2 * (c.w_mm + c.d_mm) / 1000;
     colCount += q; colPerimeter += per * q; colFoot += (rnd ? Math.PI * c.w_mm * c.w_mm / 4 : c.w_mm * c.d_mm) / 1e6 * q; colArea += per * q * H; addSize(c.w_mm / 1000, (rnd ? c.w_mm : c.d_mm) / 1000, q);
     items.push({ code: code("C"), group: "column", label: rnd ? `${q} × round column ${c.w_mm} dia` : `${q} × column ${c.w_mm}×${c.d_mm}`, calc: `${q} × ${n2(per)} m × ${n3(H)} m`, area: per * q * H });
+    if (!rnd) { rectCols += q; ecH += q * H; }
+  }
+  if (rules.ecMm > 0 && rectCols > 0) {
+    // external corner angles (EC) on every corner of a rectangular column: 4 corners × both legs × height
+    const a = ecH * 4 * 2 * rules.ecMm / 1000;
+    colArea += a;
+    items.push({ code: code("C"), group: "column", label: `External corners EC ${rules.ecMm}×${rules.ecMm} — ${rectCols} columns × 4`, calc: `${rectCols * 4} × 2 × ${n3(rules.ecMm / 1000)} m × ${n3(ecH / rectCols)} m`, area: a });
   }
   let extraArea = 0;
   for (const b of t.beams) {

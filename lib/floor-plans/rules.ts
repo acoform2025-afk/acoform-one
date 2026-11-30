@@ -15,12 +15,13 @@ export type MeasureRules = {
   stairAllowanceM2: number;   // formwork area allowed per staircase found on the drawing (when not measured flight by flight)
   stairBasis: "allowance" | "measured";   // quoted stair area: the allowance per staircase, or the area measured from the tread lines (soffit, risers, stringers, landings)
   extraPct: number;           // default % added on the typical floor (wastage / specials)
+  ecMm: number;               // external corner (EC) angle leg on every column corner: both legs × height added to the column area (0 = not added)
   printOnQuote: boolean;      // print these rules on the quotation
 };
 
 export const DEFAULT_RULES: MeasureRules = {
   minOpeningM2: 0.4, slabEdges: false, reveals: true, deductWallTops: true, deductColumnTops: true,
-  kickerMm: 0, wetKerbMm: 200, stairs: true, stairAllowanceM2: 100, stairBasis: "allowance", extraPct: 10, printOnQuote: true,
+  kickerMm: 0, wetKerbMm: 200, stairs: true, stairAllowanceM2: 100, stairBasis: "allowance", extraPct: 10, ecMm: 65, printOnQuote: true,
 };
 
 const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
@@ -45,6 +46,7 @@ export function normaliseRules(raw: unknown): MeasureRules {
     stairAllowanceM2: numIn(r.stairAllowanceM2, d.stairAllowanceM2, 0, 2000),
     stairBasis: r.stairBasis === "measured" ? "measured" : d.stairBasis,
     extraPct: numIn(r.extraPct, d.extraPct, 0, 100),
+    ecMm: numIn(r.ecMm, d.ecMm, 0, 200),
     printOnQuote: bool(r.printOnQuote, d.printOnQuote),
   };
 }
@@ -60,6 +62,7 @@ export function describeRules(r: MeasureRules): string[] {
       : "Slab soffit is measured over wall and column tops.",
     "Beam sides below the slab, edge-beam outer faces at full depth and beam bottoms where marked are measured.",
   ];
+  if (r.ecMm > 0) out.push(`Columns: external corner angles (EC ${r.ecMm} × ${r.ecMm} mm) are included — 4 corners × 2 × ${r.ecMm} mm × column height.`);
   if (r.kickerMm > 0) out.push(`External kicker of ${r.kickerMm} mm is added along the outer edge.`);
   if (r.wetKerbMm > 0) out.push(`Kerbs of ${r.wetKerbMm} mm along the walls of toilets, kitchens and balconies are measured on both faces (where the drawing names the rooms).`);
   out.push(r.stairs ? `Staircases are included${r.stairBasis === "measured" || r.stairAllowanceM2 <= 0 ? " (measured: waist soffit, risers, open stringers, landings)" : ` (${r.stairAllowanceM2} m² per staircase unless measured flight by flight)`}.` : "Staircases are excluded.");
