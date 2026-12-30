@@ -24,7 +24,7 @@ const LOGO = path.join(PUBLIC, "brand", "acoform-logo.png");
 // Site photos + client logos come from Settings (lib/quotations/media.ts): a file path or raw image bytes
 export type PdfImage = string | { data: Buffer; format: "png" | "jpg" };
 export type PdfMedia = { photos: PdfImage[]; logos: PdfImage[] };
-export type PdfFloorPlan = { name: string; image: PdfImage | null; rows: [string, string][]; note: string; rules?: string[]; items?: { code: string; label: string; calc: string; area: number }[]; geo?: SheetGeo | null; dims?: { floorMm: number; slabMm: number; beamMm: number; parapetMm: number; unitToM: number; thin: boolean } };
+export type PdfFloorPlan = { name: string; image: PdfImage | null; rows: [string, string][]; note: string; rules?: string[]; items?: { code: string; label: string; calc: string; area: number }[]; geo?: SheetGeo | null; dims?: { floorMm: number; slabMm: number; beamMm: number; edgeBeamMm?: number; parapetMm: number; doorMm?: number; unitToM: number; thin: boolean } };
 
 const ORANGE = "#ef9d2f";
 const ORANGE_SOFT = "#fdf3e4";
@@ -727,9 +727,9 @@ export function QuotationDocument({ q, lines, company, media = { photos: [], log
                 <IsoFigure geo={plan.geo} H={(plan.dims.floorMm - plan.dims.slabMm) / 1000} parapetH={plan.dims.parapetMm / 1000} w={500} h={320} unitToM={plan.dims.unitToM} slabM={plan.dims.slabMm / 1000} />
               </View>
               <View style={{ borderWidth: 0.75, borderColor: "#dddddd", borderRadius: 3, padding: 4, marginTop: 8, alignItems: "center" }} wrap={false}>
-                <SectionFigure floorMm={plan.dims.floorMm} slabMm={plan.dims.slabMm} beamMm={plan.dims.beamMm} parapetMm={plan.dims.parapetMm} w={500} h={210} thin={plan.dims.thin} />
+                <SectionFigure floorMm={plan.dims.floorMm} slabMm={plan.dims.slabMm} beamMm={plan.dims.beamMm} edgeBeamMm={plan.dims.edgeBeamMm} parapetMm={plan.dims.parapetMm} doorMm={plan.dims.doorMm} w={500} h={210} thin={plan.dims.thin} />
               </View>
-              <Text style={{ fontSize: 7.5, color: GRAY, marginTop: 6 }}>Walls are formed on both faces from the slab top to the underside of the slab above ({plan.dims.floorMm - plan.dims.slabMm} mm). Beams over doors and windows and edge beams are formed on both sides and the underside ({plan.dims.beamMm} mm deep). Balcony parapets are formed on both faces to {plan.dims.parapetMm} mm. The deck is formed on the slab underside less wall tops.</Text>
+              <Text style={{ fontSize: 7.5, color: GRAY, marginTop: 6 }}>Walls are formed on both faces from the slab top to the underside of the slab above ({plan.dims.floorMm - plan.dims.slabMm} mm). Beams are formed on both sides below the slab ({plan.dims.beamMm - plan.dims.slabMm} mm for {plan.dims.beamMm} mm deep beams) and the underside; edge beams also on their full outer face ({plan.dims.edgeBeamMm ?? plan.dims.beamMm} mm).{plan.dims.parapetMm > 0 ? ` Balcony parapets are formed on both faces to ${plan.dims.parapetMm} mm.` : ""} The deck is formed on the slab underside less wall tops.</Text>
             </Page>
           ) : null}
           {plan.items && plan.items.length > 0 ? (

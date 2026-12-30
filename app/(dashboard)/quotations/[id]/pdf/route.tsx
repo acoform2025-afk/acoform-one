@@ -55,7 +55,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const { data: fp } = await supabase.from("floor_plans").select("name, totals, preview_path, source_kind, file_path, takeoff").eq("id", pid).maybeSingle();
     if (!fp) continue;
     let image: PdfFloorPlan["image"] = null;
-    const t = (fp.totals ?? {}) as Record<string, number> & { params?: { floorHeight?: number; slabMm?: number; floors?: number; beamDepthMm?: number; parapetMm?: number; minWallMm?: number } };
+    const t = (fp.totals ?? {}) as Record<string, number> & { params?: { floorHeight?: number; slabMm?: number; floors?: number; beamDepthMm?: number; edgeBeamDepthMm?: number; parapetMm?: number; doorHMm?: number; minWallMm?: number } };
     const pr = t.params ?? {};
     const saved = (t as unknown as { rules?: unknown }).rules;
     const mr = saved ? normaliseRules(saved) : companyRules;
@@ -86,7 +86,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     plans.push({
       // the quotation shows one figure: the quoted area — no split into slab / walls / columns / beams, no 'add %' line, no element list
       name: fp.name, image, geo, rows: [[thinOpt ? `Formwork area (typical floor basis, walls under ${wo!.limitMm} mm in blockwork)` : "Formwork area (typical floor basis)", fmtArea(thinOpt ? wo!.thin.quote : (t as unknown as Partial<Totals>).quote_area)]],
-      dims: { floorMm: Math.round((pr.floorHeight ?? 3) * 1000), slabMm: pr.slabMm ?? 150, beamMm: pr.beamDepthMm ?? 600, parapetMm: pr.parapetMm ?? 900, unitToM, thin: (Number(pr.minWallMm) || 0) > 75 },
+      // the section shows the drawing's own figures only: a parapet only when the plan has parapets (or a height was set),
+      // a door height only when one was read / set, the edge beam depth when it differs from the inner beams
+      dims: { floorMm: Math.round((pr.floorHeight ?? 3) * 1000), slabMm: pr.slabMm ?? 150, beamMm: pr.beamDepthMm ?? 600, ...(pr.edgeBeamDepthMm ? { edgeBeamMm: pr.edgeBeamDepthMm } : {}), parapetMm: geo?.parapets?.length ? (pr.parapetMm ?? 900) : (pr.parapetMm ?? 0), ...(pr.doorHMm ? { doorMm: pr.doorHMm } : {}), unitToM, thin: (Number(pr.minWallMm) || 0) > 75 },
       rules: mr.printOnQuote ? describeRules(mr) : undefined,
       items: undefined,
       note: `Areas are per typical floor, measured from the client's drawing. Floor height ${pr.floorHeight != null ? Math.round(pr.floorHeight * 1000) : "-"} mm, slab ${pr.slabMm ?? "-"} mm. One formwork set is reused on all floors (typical floor basis${Number((t as Record<string, number>).nontypical_area) > 0 ? " + additional pieces for non-typical floors" : ""}). Final quantities as per approved GFC drawings.`,

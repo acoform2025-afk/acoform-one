@@ -115,9 +115,12 @@ export function IsoFigure({ geo, H, parapetH, w, h, unitToM = 0.001, slabM = 0.1
 }
 
 /** Typical section through an external wall, slab, door beam and balcony parapet; formed faces in orange. */
-export function SectionFigure({ floorMm, slabMm, beamMm, parapetMm, doorMm = 2100, w, h, thin = false }: { floorMm: number; slabMm: number; beamMm: number; parapetMm: number; doorMm?: number; w: number; h: number; thin?: boolean }) {
+/** Only what the drawing gives is drawn: no parapet when parapetMm is 0 / not given, no door height when doorMm is not
+ *  given; the edge beam has its own depth (edgeBeamMm, default the beam depth) — in PRJ-126 edge beams are 700, inner 600. */
+export function SectionFigure({ floorMm, slabMm, beamMm, edgeBeamMm, parapetMm, doorMm, w, h, thin = false }: { floorMm: number; slabMm: number; beamMm: number; edgeBeamMm?: number; parapetMm?: number; doorMm?: number; w: number; h: number; thin?: boolean }) {
+  const eb = edgeBeamMm || beamMm, par = parapetMm && parapetMm > 0 ? parapetMm : 0;
   // scale: floor height + slab + parapet fits h
-  const totalMm = floorMm + slabMm + Math.max(parapetMm, 300) + 300, k = (h - 24) / totalMm;
+  const totalMm = floorMm + slabMm + Math.max(par, 300) + 300, k = (h - 24) / totalMm;
   const X0 = 40, ground = h - 14;                                 // page y of the lower slab top (FFL)
   const Y = (mm: number) => ground - mm * k;                      // mm above FFL → page y
   const wallT = 150 * k, beamW = 200 * k;
@@ -126,15 +129,15 @@ export function SectionFigure({ floorMm, slabMm, beamMm, parapetMm, doorMm = 210
   const slabTop = Y(floorMm), slabBot = Y(floorMm - slabMm), wallTop = slabBot;
   const xw = X0 + 90;                                              // external wall left face
   const xDoor = xw + wallT + 70, xBal = X0;                         // door beam position, balcony edge
-  const upT = Y(parapetMm) ;                                        // parapet top (on lower slab, balcony side)
+  const upT = Y(par);                                        // parapet top (on lower slab, balcony side)
   return (
     <Svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
       {/* lower slab (FFL) */}
       <Rect x={xBal} y={ground} width={w - xBal - 8} height={slabMm * k} fill={conc} stroke={concS} strokeWidth={0.6} />
       {/* balcony parapet on the lower slab */}
-      <Rect x={xBal + 10} y={upT} width={wallT} height={ground - upT} fill={conc} stroke={concS} strokeWidth={0.6} />
-      {F(xBal + 10, upT, xBal + 10, ground, "p1")}{F(xBal + 10 + wallT, upT, xBal + 10 + wallT, ground, "p2")}
-      <SvgText x={xBal + 14 + wallT} y={(upT + ground) / 2} style={{ fontSize: 6, fontFamily: "Carlito" }} fill="#333">{`Parapet ${parapetMm}`}</SvgText>
+      {par > 0 && <Rect x={xBal + 10} y={upT} width={wallT} height={ground - upT} fill={conc} stroke={concS} strokeWidth={0.6} />}
+      {par > 0 && F(xBal + 10, upT, xBal + 10, ground, "p1")}{par > 0 && F(xBal + 10 + wallT, upT, xBal + 10 + wallT, ground, "p2")}
+      {par > 0 && <SvgText x={xBal + 14 + wallT} y={(upT + ground) / 2} style={{ fontSize: 6, fontFamily: "Carlito" }} fill="#333">{`Parapet ${par}`}</SvgText>}
       {/* external wall, full height to the slab above */}
       <Rect x={xw} y={wallTop} width={wallT} height={ground - wallTop} fill={conc} stroke={concS} strokeWidth={0.6} />
       {F(xw, wallTop, xw, ground, "w1")}{F(xw + wallT, wallTop, xw + wallT, ground, "w2")}
@@ -144,15 +147,15 @@ export function SectionFigure({ floorMm, slabMm, beamMm, parapetMm, doorMm = 210
       {F(xw + wallT, slabBot, xDoor, slabBot, "d1")}{F(xDoor + beamW, slabBot, w - 8, slabBot, "d2")}{F(xBal, slabBot, xBal + 10, slabBot, "d0")}{F(xBal + 10 + wallT, slabBot, xw, slabBot, "d3")}
       <SvgText x={w - 70} y={slabTop - 3} style={{ fontSize: 6, fontFamily: "Carlito" }} fill="#333">{`Slab ${slabMm} · deck below`}</SvgText>
       {/* edge beam at the balcony edge (under the upper slab) */}
-      <Rect x={xBal} y={slabBot} width={beamW} height={(beamMm - slabMm) * k} fill={conc} stroke={concS} strokeWidth={0.6} />
-      {F(xBal, slabTop, xBal, slabBot + (beamMm - slabMm) * k, "e1")}{F(xBal + beamW, slabBot, xBal + beamW, slabBot + (beamMm - slabMm) * k, "e2")}{F(xBal, slabBot + (beamMm - slabMm) * k, xBal + beamW, slabBot + (beamMm - slabMm) * k, "e3")}
-      <SvgText x={xBal + beamW + 3} y={slabBot + (beamMm - slabMm) * k - 2} style={{ fontSize: 6, fontFamily: "Carlito" }} fill="#333">{`Edge beam ${beamMm}`}</SvgText>
+      <Rect x={xBal} y={slabBot} width={beamW} height={(eb - slabMm) * k} fill={conc} stroke={concS} strokeWidth={0.6} />
+      {F(xBal, slabTop, xBal, slabBot + (eb - slabMm) * k, "e1")}{F(xBal + beamW, slabBot, xBal + beamW, slabBot + (eb - slabMm) * k, "e2")}{F(xBal, slabBot + (eb - slabMm) * k, xBal + beamW, slabBot + (eb - slabMm) * k, "e3")}
+      <SvgText x={xBal + beamW + 3} y={slabBot + (eb - slabMm) * k - 2} style={{ fontSize: 6, fontFamily: "Carlito" }} fill="#333">{`Edge beam ${eb}`}</SvgText>
       {/* beam over a door */}
       <Rect x={xDoor} y={slabBot} width={beamW} height={(beamMm - slabMm) * k} fill={conc} stroke={concS} strokeWidth={0.6} />
       {F(xDoor, slabBot, xDoor, slabBot + (beamMm - slabMm) * k, "b1")}{F(xDoor + beamW, slabBot, xDoor + beamW, slabBot + (beamMm - slabMm) * k, "b2")}{F(xDoor, slabBot + (beamMm - slabMm) * k, xDoor + beamW, slabBot + (beamMm - slabMm) * k, "b3")}
       <SvgText x={xDoor + beamW + 3} y={slabBot + (beamMm - slabMm) * k - 2} style={{ fontSize: 6, fontFamily: "Carlito" }} fill="#333">{`Beam over door ${beamMm}`}</SvgText>
       <Line x1={xDoor + beamW / 2} y1={slabBot + (beamMm - slabMm) * k} x2={xDoor + beamW / 2} y2={Y(0)} stroke="#9ca3af" strokeWidth={0.5} strokeDasharray="2 2" />
-      <SvgText x={xDoor + beamW / 2 + 3} y={Y(doorMm / 2)} style={{ fontSize: 6, fontFamily: "Carlito" }} fill="#555">{`Door ${doorMm}`}</SvgText>
+      {doorMm ? <SvgText x={xDoor + beamW / 2 + 3} y={Y(doorMm / 2)} style={{ fontSize: 6, fontFamily: "Carlito" }} fill="#555">{`Door ${doorMm}`}</SvgText> : null}
       {/* dims */}
       <Line x1={w - 20} y1={ground} x2={w - 20} y2={slabTop} stroke="#333" strokeWidth={0.5} />
       <SvgText x={w - 18} y={(ground + slabTop) / 2} style={{ fontSize: 6, fontFamily: "Carlito" }} fill="#333">{`${floorMm}`}</SvgText>
