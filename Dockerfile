@@ -3,8 +3,9 @@
 # --- GNU LibreDWG (open source, GPL-3): provides `dwg2dxf` so AutoCAD .dwg floor plans can be read.
 #     Runs as a separate program; built in its own stage so it is cached between deploys.
 FROM node:22-slim AS libredwg
-ARG LIBREDWG_VERSION=0.14.8597
-ARG LIBREDWG_SHA256=af2646681858a78d756cfb9e0eeb6901f61be3d09ae8f56a98e94b1490dec4ed
+# 0.14 release (the 0.14.8597 dev tarball used before was removed from GitHub, which broke every build from 15-12-2026)
+ARG LIBREDWG_VERSION=0.14
+ARG LIBREDWG_SHA256=62ebb73b984f865960f20ed26619ea5f8789d5e3fd088fa40a2598384da81275
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential ca-certificates curl xz-utils \
  && curl -fsSL -o /tmp/libredwg.tar.xz "https://github.com/LibreDWG/libredwg/releases/download/${LIBREDWG_VERSION}/libredwg-${LIBREDWG_VERSION}.tar.xz" \
  && echo "${LIBREDWG_SHA256}  /tmp/libredwg.tar.xz" | sha256sum -c - \
