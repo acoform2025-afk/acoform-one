@@ -7,7 +7,7 @@ export const metadata = { title: "Panel" };
 export const dynamic = "force-dynamic";
 
 /** Opened by scanning a panel's QR label: what the panel is, where it goes, and the drawings for it. */
-export default async function PanelScanPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ n?: string; c?: string; s?: string; b?: string }> }) {
+export default async function PanelScanPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ n?: string; c?: string; s?: string; b?: string; f?: string; r?: string }> }) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const q = await searchParams;
@@ -19,7 +19,7 @@ export default async function PanelScanPage({ params, searchParams }: { params: 
   const no = q.n ?? "", code = q.c ?? "";
   const serial = no.includes("#") ? `#${no.split("#")[1]}` : no;
   const P = `/floor-plans/${id}`;
-  const deck = /^M\d+-\d/i.test(no), wall = !deck && !no.includes("#") && /-\d+[TF]?$/.test(no);
+  const deck = /^M\d+-\d/i.test(no), wall = !deck && !no.includes("#") && /-\d+[TFBE]?$/.test(no);
   const links = [
     { label: deck ? "Deck installation drawing" : "Assembly drawings", href: deck ? `${P}/panels/installation` : `${P}/panels/assembly`, icon: FileText },
     { label: "Wall / column / beam modulation", href: `${P}/panels/modulation`, icon: FileText },
@@ -35,7 +35,8 @@ export default async function PanelScanPage({ params, searchParams }: { params: 
         <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
           <dt className="text-graphite-500">Panel no.</dt><dd className="font-mono text-graphite-100">{serial || "—"}</dd>
           <dt className="text-graphite-500">Bundle / room</dt><dd className="text-graphite-100">{q.b || "—"}</dd>
-          <dt className="text-graphite-500">Goes on</dt><dd className="text-graphite-100">{deck ? `Deck — zone ${no.split("-")[0]}` : wall && no.includes("-") ? `Wall face ${no.replace(/-\d+[TF]?$/, "")}` : "See drawings"}</dd>
+          {q.f ? <><dt className="text-graphite-500">Flat</dt><dd className="text-graphite-100">{q.f}{q.r ? ` · ${q.r} equal panels` : ""}</dd></> : null}
+          <dt className="text-graphite-500">Goes on</dt><dd className="text-graphite-100">{deck ? `Deck — zone ${no.split("-")[0]}` : wall && no.includes("-") ? `Wall face ${no.replace(/-\d+[TFBE]?$/, "")}` : "See drawings"}</dd>
           <dt className="text-graphite-500">Project</dt><dd className="text-graphite-100">{lead?.project_name ?? "—"}</dd>
           <dt className="text-graphite-500">Client</dt><dd className="text-graphite-100">{lead?.company_name ?? lead?.customer_name ?? "—"}</dd>
           <dt className="text-graphite-500">Floor plan</dt><dd className="text-graphite-100"><Link href={`${P}/panels`} className="underline hover:text-brand-orange">{plan.name}</Link></dd>

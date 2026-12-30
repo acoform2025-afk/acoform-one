@@ -98,6 +98,8 @@ export type Takeoff = {
   parentPlan?: string;                  // this plan is one level's own plan, made from that typical plan
   locked?: { at: string };                // model locked: measurements cannot be changed until it is unlocked
   panelEdits?: Record<string, number[]>;   // wall faces laid out by hand: face code → panel widths (replace the automatic layout)
+  details?: import("@/lib/design-engine/details").DetailMark[];   // sleeves, chamfers, drip grooves marked on wall faces / beams
+  flats?: { names: string[]; moves?: Record<string, string> };      // flats of the floor, left to right, and rooms moved to another flat
   ruleOverrides?: { columnSetPct?: number };   // layout-rule values for this plan only
   dxf?: { units: DxfUnits; layerRoles: Record<string, LayerRole>; wallsDrawn: "faces" | "centre"; region?: [number, number, number, number] | null;
     excludeM?: [number, number, number, number][];   // boxes (plan metres) the user marked "not part of this floor"

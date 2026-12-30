@@ -232,3 +232,14 @@ returns and repairs.
 - Internal and external corners are separate lines for the ACOFORM catalogue too (IC-100, EC-65). Soffit corners only where a slab meets the wall (`Face.noDeck`: outside, ducts, shafts).
 - `mirrorFaces` (on): `lib/design-engine/wall-faces.ts` pairs the two faces of a wall (shorter laid first, repeated on the other); made-to-size pieces inside a face are `FaceLayout.odd` (indexes into `panels`). Ties = panel joints, once per wall, same list in BOM and 3D (`FaceLayout.ties`).
 - `FaceLayout.length / geo` = net of the corners; `full / geoFull` = whole face. `height + sc` = clear height. Panel page has a "Height check" table (`height-makeup.ts`); design check reports heights that do not add up.
+
+## TMENS rules — stage 2 (branch tmens-stage-2 → test)
+- Sunk rooms: `auto.sunk[].box` + slabs drawn with a level below 0 → `Face.drop` (panel-input). `params.sunkDepthMm` = drop where the drawing does not say; `params.sunkSoffit` "drops" (default) / "flat". `FaceLayout.drop.strip` = bottom strip WB-w-drop under each panel; `within` = the slab drops too, so the top piece is shorter by the drop. Form: `panels/sunk-input.tsx`.
+- `lib/design-engine/hole-match.ts`: wall panels off the 50 mm grid of the soffit corner, top panel against one-piece filler, deck panels side by side; reported in the design check (`hole-match`, `sunk-step`).
+- `lib/design-engine/sections.ts` + `lib/pdf/sections-document.tsx`, route `panels/sections`: one section per wall type (thickness + both sides) and beam size.
+
+## TMENS rules — stage 3 (branch tmens-stage-3 → test)
+- Flats: `takeoff.flats {names, moves}` → `lib/floor-plans/flats.ts`; list 02c "Panels by flat" (flat / number, "3 of 12"); flat on the QR labels.
+- `panels/compare`: DXF or CSV against the BOM in the browser (`lib/floor-plans/compare-drawing.ts`).
+- Detail marks: `takeoff.details` → `lib/design-engine/details.ts` `applyDetails()` after `layoutFloor` in run-panels: sleeve (both faces of the wall), chamfer (face ends), drip (beam bottoms). Own codes `WP-600-2400/S50@200.1000`; BOM rows carry `marks`, drawn on the production drawing. x = from the left as seen from the room; `FaceLayout.flip` when the face runs right to left.
+- Tests: `npx tsx tests/layout.test.ts` (10 groups).

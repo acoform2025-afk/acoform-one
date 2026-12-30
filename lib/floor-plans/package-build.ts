@@ -1,10 +1,11 @@
 import { buildZones, type runPanels } from "./run-panels";
+import { flatOf, flatsCsv, panelsByFlat } from "./flats";
 import { wallPanelNumbers } from "./zones";
 import { parseFloorsLabel } from "./floors-label";
 import { applyTableStyle, LIST_COLUMNS } from "./table-styles";
 import { packingByZone } from "./packing";
 import { deckSpecialsCsv } from "./deck-specials";
-import { accessoriesCsv, csvRow, csvText, faceZones, mainListCsv, walersCsv, zoneAreas } from "./package";
+import { accessoriesCsv, csvRow, csvText, faceZones, mainListCsv, walersCsv } from "./package";
 import { fabSpec, specialsFromBom } from "@/lib/design-engine/fabrication";
 import { designCheck, ISSUE_LABEL } from "@/lib/design-engine/design-check";
 
@@ -18,7 +19,7 @@ export function buildPackage(r: Ran, areasK: number): PackageFile[] | null {
   const zones = (r.zones ?? buildZones(r.inp, r.catalog, r.layoutRules));
   const wallCode = (w: number) => r.catalog.find((c) => c.panel_category === "wall_panel" && Number(c.width_mm) === w && Number(c.height_mm) === r.opt.stdHeight)?.panel_code ?? `WP-${w}-${r.opt.stdHeight}`;
   const wallPanels = wallPanelNumbers(r.result.faces, r.opt.stdHeight, wallCode);
-  const areaOf = zoneAreas(zones, areasK);
+  const areaOf = flatOf(zones, r.t.flats, areasK);
   const zoneOfFace = faceZones(zones, r.result.faces, r.shell.mpp, r.inp.zoneWalls);
   const rules = r.layoutRules ?? null;
   const cat = new Map(r.catalog.map((c) => [c.panel_code, c]));
@@ -31,7 +32,7 @@ export function buildPackage(r: Ran, areasK: number): PackageFile[] | null {
   type NumRow = { no: string; area: string; zone: string; type: string; code: string; w: number; l: number; special: boolean };
   const rows: NumRow[] = [];
   for (const z of zones) for (const p of z.panels) rows.push({ no: p.no, area: areaOf.get(z.code) ?? "", zone: z.code, type: "Deck", code: p.code, w: p.w, l: p.L, special: p.custom });
-  for (const w of wallPanels) { const z = zoneOfFace(w.face); rows.push({ no: w.no, area: (z && areaOf.get(z)) || "", zone: w.face, type: "Wall", code: w.code, w: w.w, l: w.h, special: /^WF|^WT|^SE/.test(w.code) }); }
+  for (const w of wallPanels) { const z = zoneOfFace(w.face); rows.push({ no: w.no, area: (z && areaOf.get(z)) || "", zone: w.face, type: "Wall", code: w.code, w: w.w, l: w.h, special: /^WF|^WT|^SE|^WB|\//.test(w.code) }); }
   const seenNo = new Map<string, number>();
   for (const x of rows) seenNo.set(x.no, (seenNo.get(x.no) ?? 0) + 1);
   const status = (x: NumRow) => !x.no ? "NOT NUMBERED" : (seenNo.get(x.no) ?? 0) > 1 ? "DUPLICATE NUMBER" : !x.area ? "NOT LINKED TO AN AREA" : x.special ? "SPECIAL (unclassified)" : "OK";
@@ -53,6 +54,8 @@ export function buildPackage(r: Ran, areasK: number): PackageFile[] | null {
   for (const [a, e] of [...per.entries()].sort()) rep.push(csvRow([a, e.deck, e.wall, e.deck + e.wall]));
   rep.push(csvRow(["TOTAL", rows.filter((x) => x.type === "Deck").length, rows.filter((x) => x.type === "Wall").length, rows.length]));
   files.push({ key: "numbering-report", name: "02b_Numbering report", title: "Numbering report", csv: csvText(rep) });
+
+  files.push({ key: "flats", name: "02c_Panels by flat", title: "Panels by flat with repeat count", csv: flatsCsv(panelsByFlat({ zones, wallPanels, zoneOfFace, flat: areaOf }), title) });
 
   // special panels production order
   const specs = specialsFromBom(r.result.bom);

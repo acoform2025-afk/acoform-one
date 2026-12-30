@@ -9,7 +9,7 @@
 import type { Pt } from "@/lib/floor-plans/calc";
 
 export type FaceIn = { length: number; ic0?: number; ic1?: number; n?: Pt; geo?: { a: Pt; b: Pt; off: number }; hand?: number[]; widths: number[]; skip?: boolean };
-export type FacePlan = { panels: number[]; odd: number[]; left: number; mirrored: boolean; ties: number[]; opposed: boolean; opp?: { j: number; thk: number; mm: number }[] };
+export type FacePlan = { panels: number[]; odd: number[]; left: number; mirrored: boolean; ties: number[]; opposed: boolean; opp?: { j: number; thk: number; mm: number; from: number; to: number; rev: boolean }[] };
 type Fill = (run: number, widths: number[]) => { panels: number[]; left: number };
 
 /** Longest wall the two faces of which are looked for (mm between the faces). */
@@ -95,7 +95,7 @@ export function planFaces(faces: FaceIn[], fill: Fill, o: { mirror: boolean; tol
     // ties: at this face's joints where no face laid before it already carries the ties of this wall
     const covered = opp[i].filter((q) => out[q.j]).map((q) => [q.from - 60, q.to + 60] as [number, number]);
     plan.opposed = opp[i].length > 0;
-    plan.opp = opp[i].map((q) => ({ j: q.j, thk: q.thk, mm: Math.min(q.to, f.length) - Math.max(q.from, 0) }));
+    plan.opp = opp[i].map((q) => ({ j: q.j, thk: q.thk, mm: Math.min(q.to, f.length) - Math.max(q.from, 0), from: q.from, to: q.to, rev: q.rev }));
     const pieces = [...plan.panels, ...(plan.left >= o.tol ? [plan.left] : [])];
     const joints: number[] = []; let run = 0; for (let k = 0; k + 1 < pieces.length; k++) { run += pieces[k]; joints.push(run); }
     const free: [number, number][] = []; let p0 = 0;

@@ -2,6 +2,8 @@ import { renderToBuffer } from "@react-pdf/renderer";
 import { createClient } from "@/lib/supabase/server";
 import { buildZones, runPanels } from "@/lib/floor-plans/run-panels";
 import { wallPanelNumbers } from "@/lib/floor-plans/zones";
+import { flatOf, panelsByFlat } from "@/lib/floor-plans/flats";
+import { faceZones } from "@/lib/floor-plans/package";
 import { packingByZone } from "@/lib/floor-plans/packing";
 import { labelUrl, panelLabels, qrPath } from "@/lib/floor-plans/labels";
 import { fabSpec } from "@/lib/design-engine/fabrication";
@@ -31,7 +33,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const wallPanels = wallPanelNumbers(r.result.faces, r.opt.stdHeight, wallCode);
   const kgOf = (code: string, w: number, h: number) => { const c = cat.get(code); return c && Number(c.weight_kg) > 0 ? Number(c.weight_kg) : fabSpec(code, "", w, h, 1).kgEach; };
   const packs = packingByZone({ zones, faces: r.result.faces, mpp: r.shell.mpp, walls: r.inp.zoneWalls, wallPanels, kgOf });
-  let labels = panelLabels(r.result.bom, packs);
+  // flat and repeat count, once the flats are named on the design package page
+  const flats = r.t.flats?.names?.length ? new Map(panelsByFlat({ zones, wallPanels, zoneOfFace: faceZones(zones, r.result.faces, r.shell.mpp, r.inp.zoneWalls), flat: flatOf(zones, r.t.flats, 1) }).map((x) => [x.no, { flat: x.flat, repeat: `${x.k} of ${x.inFlat}` }])) : undefined;
+  let labels = panelLabels(r.result.bom, packs, flats);
   // filters (label numbers k / n stay those of the whole floor, so a reprint matches the first print)
   const fam = g("family")?.split(",").filter(Boolean);
   if (fam?.length) { const groupOf = new Map(r.result.bom.map((b) => [b.code, b.group as string])); labels = labels.filter((l) => fam.includes(groupOf.get(l.code) ?? (l.family.startsWith("Deck") ? "deck" : "wall"))); }

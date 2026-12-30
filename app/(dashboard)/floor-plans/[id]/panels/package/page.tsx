@@ -1,3 +1,4 @@
+import { setPlanFlats } from "../system-actions";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Download, FileText, Table2 } from "lucide-react";
@@ -28,8 +29,9 @@ export default async function PackagePage({ params, searchParams }: { params: Pr
     { no: "02", title: "Formwork assembly diagram & installation drawings", what: "Assembly diagram as in a professional formwork package: one plan sheet per part family (setting-out, wall & column panels, corners, beams, deck with keels & prop heads, walers, stairs) with every piece at its place and its code, part list on every sheet.", links: [{ label: "Formwork assembly diagram PDF", href: `${P}/panels/assembly?${qs}`, kind: "pdf" }, { label: "Deck installation PDF", href: `${P}/panels/installation?${qs}`, kind: "pdf" }, { label: "Wall / column / beam / stair modulation PDF", href: `${P}/panels/modulation?${qs}`, kind: "pdf" }, { label: "Staircase assembly PDF", href: `${P}/panels/stairs?${qs}`, kind: "pdf" }, { label: "Panel numbering list", href: L("numbering"), kind: "xls" }, { label: "3D views PDF (assembled & exploded)", href: `${P}/panels/render?${qs}`, kind: "pdf" }, { label: "3D model (spin 360°)", href: `${P}/panels/3d?${qs}`, kind: "page" }] },
     { no: "02a", title: "Section sheets", what: "One drawn section for every kind of wall and every beam size: panel, top piece, soffit corner, bottom strip, slab — checked against the floor height.", links: [{ label: "Sections PDF", href: `${P}/panels/sections?${qs}`, kind: "pdf" }] },
     { no: "02b", title: "Panel numbering & numbering report", what: "Every deck and wall panel with its number, area, floors it is used on and status; the report lists panels not numbered, duplicated, not linked to an area, or made to order.", links: [{ label: "Numbering list", href: L("numbering"), kind: "xls" }, { label: "Numbering report", href: L("numbering-report"), kind: "xls" }] },
+    { no: "02c", title: "Panels by flat", what: `${r.t.flats?.names?.length ? `Flats ${r.t.flats.names.join(", ")}` : "Name the flats above first (now: areas A1, A2 …)"}. Every panel marked flat / number, with its repeat count ("3 of 12") and how often each panel is used in every flat.`, links: [{ label: "Panels by flat", href: L("flats"), kind: "xls" }] },
     { no: "03", title: "Main panel list by area", what: `Every panel type with its quantity in each area (${areas} areas) and in the whole floor, unit and total area, "standard" or "as per drawing".`, links: [{ label: "Main panel list", href: L("main"), kind: "xls" }] },
-    { no: "04", title: "Special panels — production", what: "Made-to-size pieces with pin-hole pattern, stiffeners, cutting list and weight.", links: [{ label: "Production drawings PDF", href: `${P}/panels/fabrication?${qs}`, kind: "pdf" }, { label: "Production order", href: L("production"), kind: "xls" }] },
+    { no: "04", title: "Special panels — production", what: "Made-to-size pieces with pin-hole pattern, stiffeners, cutting list and weight.", links: [{ label: "Production drawings PDF", href: `${P}/panels/fabrication?${qs}`, kind: "pdf" }, { label: "Production order", href: L("production"), kind: "xls" }, { label: "Compare a drawing with the list", href: `${P}/panels/compare?${qs}`, kind: "page" }] },
     { no: "04b", title: "Deck specials — cut to the slab outline", what: "Every odd deck piece (notch, diagonal edge, narrow strip) numbered with its shape, size, area and outline points; factory-cut deck panels to this drawing (standard practice); only very small pieces are plywood fillers.", links: [{ label: "Deck specials list", href: L("deck-specials"), kind: "xls" }] },
     { no: "05", title: "Walers / back stiffeners", what: "One per tie row on each wall face, cut to the face length (max 6 m).", links: [{ label: "Walers list", href: L("walers"), kind: "xls" }] },
     { no: "06", title: "Staircase formwork", what: "Soffit, riser, stringer and landing panels (in the main list) and the staircase modulation sheets.", links: [{ label: "Modulation PDF (stairs sheets)", href: `${P}/panels/modulation?${qs}`, kind: "pdf" }] },
@@ -54,6 +56,15 @@ export default async function PackagePage({ params, searchParams }: { params: Pr
         <label className="flex flex-col gap-1"><span className="uppercase tracking-wide text-graphite-500">Areas (flats / wings) in the main list</span>
           <input name="areas" type="number" min={1} max={12} defaultValue={areas} className="w-28 rounded border border-graphite-700 bg-graphite-950 px-2 py-1 text-sm text-graphite-100" /></label>
         <button className="rounded-md border border-graphite-700 px-3 py-1.5 text-graphite-100 hover:bg-graphite-800">Apply</button>
+      </form>
+      <form action={setPlanFlats} className="mt-3 flex flex-wrap items-end gap-2 rounded-lg border border-graphite-800 bg-graphite-900 p-3 text-xs">
+        <input type="hidden" name="plan" value={id} />
+        <label className="flex flex-col gap-1"><span className="uppercase tracking-wide text-graphite-500">Flats, from left to right</span>
+          <input name="names" defaultValue={r.t.flats?.names?.join(", ") ?? ""} placeholder="101, 102, 103, 104" className="w-64 rounded border border-graphite-700 bg-graphite-950 px-2 py-1 text-sm text-graphite-100" /></label>
+        <label className="flex flex-col gap-1"><span className="uppercase tracking-wide text-graphite-500">Rooms in the wrong flat</span>
+          <input name="moves" defaultValue={Object.entries(r.t.flats?.moves ?? {}).map(([z, f]) => `${z} = ${f}`).join(", ")} placeholder="M12 = 102, M14 = 103" className="w-72 rounded border border-graphite-700 bg-graphite-950 px-2 py-1 text-sm text-graphite-100" /></label>
+        <button className="rounded-md border border-graphite-700 px-3 py-1.5 text-graphite-100 hover:bg-graphite-800">Save flats</button>
+        <span className="text-graphite-500">Rooms are shared out by position; check them on list 02c. The flat is then printed on the panel labels too.</span>
       </form>
       <ol className="mt-4 space-y-2">
         {items.map((it) => (

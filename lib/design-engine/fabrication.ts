@@ -11,6 +11,7 @@
  *  - wall stiffeners U / Y-stiff @300, WT / deck I-stiff
  */
 import type { BomRow } from "./floor-panels";
+import type { PanelMark } from "./details";
 
 export const FAB = { skin: 4, railDepth: 65, holeFromFace: 40, railT: 8, ribPitch: 300, holeDia: 16, density: 2700, grade: "6061-T6" };
 /**
@@ -41,6 +42,7 @@ export type FabSpec = {
   ribAcross: "w" | "h"; // ribs run across this dimension
   cut: { part: string; size: string; nos: number; kg: number }[];
   kgEach: number; warnings: string[]; usedIn?: string;
+  marks?: PanelMark[];   // sleeve holes, chamfer / drip strips (seen from the front of the formed face)
 };
 
 export function kindOf(code: string): FabKind {
@@ -113,10 +115,21 @@ export function fabSpec(code: string, description: string, w: number, h: number,
   return { code, description, kind, w: W, h: H, qty, holesW, holesH, ribs, ribAcross, cut, kgEach, warnings };
 }
 
+/** The shop details of a panel with detail marks: a sleeve hole must keep clear of the stiffeners. */
+function markedSpec(s: FabSpec, marks?: PanelMark[]): FabSpec {
+  if (!marks?.length) return s;
+  const warnings = [...s.warnings];
+  for (const m of marks) if (m.kind === "sleeve") {
+    const at = s.ribAcross === "w" ? m.z : m.x, hit = s.ribs.find((r) => Math.abs(r - at) < m.size / 2 + 20);
+    if (hit != null) warnings.push(`Sleeve hole Ø${m.size} meets the stiffener at ${hit} — move the stiffener.`);
+  }
+  return { ...s, marks, warnings };
+}
+
 /** Every made-to-size panel of the layout (BOM rows marked custom with a real size), one spec per type. */
 export function specialsFromBom(bom: BomRow[]): FabSpec[] {
   return bom.filter((r) => r.custom && r.w > 0 && r.h > 0 && r.group !== "accessory" && r.qty > 0)
-    .map((r) => fabSpec(r.code, r.description, r.w, r.h, Math.round(r.qty)))
+    .map((r) => markedSpec(fabSpec(r.code, r.description, r.w, r.h, Math.round(r.qty)), r.marks))
     .sort((a, b) => ["wall", "beam", "deck", "stair", "small"].indexOf(a.kind) - ["wall", "beam", "deck", "stair", "small"].indexOf(b.kind) || b.qty - a.qty);
 }
 

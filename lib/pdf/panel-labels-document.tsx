@@ -41,10 +41,11 @@ export function PanelLabelsDocument({ labels, qrs, info, size }: { labels: Panel
             <View>
               <View style={{ flexDirection: "row", alignItems: "center" }}>
                 <Text style={{ fontSize: small + 3, fontWeight: "bold", borderWidth: 1, borderColor: "#000", paddingHorizontal: 3, paddingVertical: 1 }}>{l.no.includes("#") ? `#${l.no.split("#")[1]}` : l.no}</Text>
+                {l.flat ? <Text style={{ fontSize: small + 3, fontWeight: "bold", marginLeft: 4 }}>Flat {l.flat}</Text> : null}
                 {l.bundle ? <Text style={{ fontSize: small + 1, marginLeft: 4 }}>Bundle {l.bundle}</Text> : null}
               </View>
               <Text style={{ fontSize: small, marginTop: 2 }}>{info.project ? `${info.project} · ` : ""}{info.planName}</Text>
-              <Text style={{ fontSize: small - 0.5, marginTop: 0.5 }}>{l.k} / {l.n}</Text>
+              <Text style={{ fontSize: small - 0.5, marginTop: 0.5 }}>{l.k} / {l.n}{l.repeat ? ` · ${l.repeat} equal panels${l.flat ? " in this flat" : ""}` : ""}</Text>
             </View>
           </View>
         </Page>

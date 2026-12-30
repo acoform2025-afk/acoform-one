@@ -4,6 +4,12 @@ import { layoutFloor, type Face } from "@/lib/design-engine/floor-panels";
 import { PRESETS } from "@/lib/design-engine/layout-rules";
 import { facePieces } from "@/lib/design-engine/wall-faces";
 import { designCheck } from "@/lib/design-engine/design-check";
+import { applyDetails } from "@/lib/design-engine/details";
+import { offGridPanels, deckHoleGaps } from "@/lib/design-engine/hole-match";
+import { sectionTypes } from "@/lib/design-engine/sections";
+import { wallPanelNumbers } from "@/lib/floor-plans/zones";
+import { codesInTexts, compareLists } from "@/lib/floor-plans/compare-drawing";
+import { cleanFlats } from "@/lib/floor-plans/flats";
 import type { Pt } from "@/lib/floor-plans/calc";
 
 const near = (a: number, b: number, e = 0.02) => assert.ok(Math.abs(a - b) <= e, `${a} should be ${b}`);
@@ -50,5 +56,44 @@ for (const sys of ["acoform", "tierod"] as const) {
   const f = { code: "F1", length: 1200, height: 2400, panels: [600, 600], filler: 0, top: 0, sc: 100 };
   const c = designCheck({ faces: [f], mpp: 0, walls: [], gaps: [], zones: [], specs: [], H: 2850, stdHeight: 2400, deckCount: 0, slabCount: 1 });
   assert.ok(c.issues.some((i) => i.kind === "face-height" && i.sev === "error"));
+}
+// 6 · sunk room, slab dropping too: strip + shorter top piece, same height, panels level with the other side
+{
+  const g = (y: number, rev = false): { a: Pt; b: Pt; off: number } => (rev ? { a: [12, y], b: [0, y], off: 0 } : { a: [0, y], b: [12, y], off: 0 });
+  const mk = (flat: boolean) => layoutFloor([
+    { code: "wet", length: 1200, height: 2850, geo: g(1.5), n: [0, 1], drop: { mm: 150, from: 0, to: 1200 } },
+    { code: "dry", length: 1200, height: 2850, geo: g(0, true), n: [0, -1] }], [], [], 0, cat, { ...opt("acoform"), clearH: 2850, sunkFlat: flat });
+  const a = mk(false), w = a.faces.find((f) => f.code === "wet")!;
+  assert.equal(w.top, 300); assert.ok(w.drop?.within); assert.equal(a.bom.find((b) => b.code === "WB-600-150")?.qty, 2);
+  const s = sectionTypes({ faces: a.faces, beams: [], floorMm: 3000, slabMm: 150 });
+  assert.equal(s.walls.length, 1); assert.equal(s.walls[0].thk, 150); assert.ok(s.walls[0].left.ok && s.walls[0].right!.ok);
+  const b = mk(true), v = b.faces.find((f) => f.code === "wet")!;
+  assert.equal(v.top, 450); assert.ok(sectionTypes({ faces: b.faces, beams: [], floorMm: 3000, slabMm: 150 }).walls[0].left.ok);
+  // 7 · a sleeve goes through both panels at the same place, whichever way the face runs
+  const plain = mk(false), d = applyDetails(plain, [{ id: "1", kind: "sleeve", on: "dry", x: 200, z: 1000, size: 50 }]);
+  assert.deepEqual(d.done[0].panels, ["dry-01", "wet-02"]);                               // 200 from the left in the dry room = 1000 from the left in the wet room
+  assert.ok(d.result.bom.some((x) => x.code === "WP-600-2400/S50@200.1000")); assert.ok(d.result.bom.some((x) => x.code === "WP-600-2400/S50@400.1000"));
+  near(d.result.bom.reduce((x, y) => x + y.area, 0), plain.bom.reduce((x, y) => x + y.area, 0), 1e-6);
+  const nos = wallPanelNumbers(d.result.faces, 2400, (q) => `WP-${q}-2400`);
+  for (const r of d.result.bom.filter((x) => /^W[A-Z]?-\d/.test(x.code))) assert.equal(nos.filter((x) => x.code === r.code).length, r.qty, r.code);
+  // the same face read from right to left
+  const f = { ...plain.faces.find((x) => x.code === "dry")!, flip: true, opp: [] };
+  const e = applyDetails({ ...plain, faces: [f] }, [{ id: "1", kind: "sleeve", on: "dry", x: 200, z: 1000, size: 50 }]);
+  assert.deepEqual(e.done[0].panels, ["dry-02"]); assert.ok(e.result.bom.some((x) => x.code === "WP-600-2400/S50@200.1000"));
+}
+// 8 · pin holes: a 230 in the middle pushes the panels behind it off the grid, at the end it does not
+{
+  const f = (panels: number[]) => ({ code: "F", length: 0, height: 2400, panels, filler: 0, top: 0 });
+  assert.equal(offGridPanels(f([600, 230, 600, 230, 600])).length, 3); assert.equal(offGridPanels(f([600, 450, 230])).length, 0); assert.equal(offGridPanels(f([230, 450, 600])).length, 1);
+  const p = (no: string, x: number, y: number) => ({ no, code: "", x0: x, y0: y, x1: x + 1.2, y1: y + 0.6, w: 600, L: 1200 });
+  assert.equal(deckHoleGaps([p("a", 0, 0), p("b", 0.3, 0.6)]).length, 0); assert.equal(deckHoleGaps([p("a", 0, 0), p("b", 0.33, 0.6)]).length, 1);
+}
+// 9 · drawing against list
+{
+  const t = (text: string, y: number, x = 0) => ({ text, x, y, h: 5 });
+  const found = codesInTexts([t("WP-600-2400 x 12 nos", 0), t("DP 500 x 1200", 100), t("QTY: 7", 100, 60), t("SCB-100x175-1800", 200), t("SCB-100x175-1800", 300), t("F12-03", 400), t("30-12-2026", 500)]);
+  const c = compareLists([{ code: "WP-600-2400", w: 600, h: 2400, qty: 12 }, { code: "DP-500-1200", w: 500, h: 1200, qty: 8 }, { code: "SCB-100x175-1800", w: 275, h: 1800, qty: 2 }, { code: "BB-200-900", w: 200, h: 900, qty: 1 }], found);
+  assert.equal(c.same, 2); assert.deepEqual(c.rows.filter((r) => r.status !== "same").map((r) => `${r.code} ${r.list} ${r.drawing}`), ["DP-500-1200 8 7", "BB-200-900 1 0"]);
+  assert.deepEqual(cleanFlats("101, 102", "M12 = 102, M3 M4=101, M5=999"), { names: ["101", "102"], moves: { M12: "102", M3: "101", M4: "101" } });
 }
 console.log("layout rules: all checks passed");

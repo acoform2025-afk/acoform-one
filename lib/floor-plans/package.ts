@@ -62,7 +62,7 @@ export function mainListCsv(o: {
   bom: BomRow[]; zones: Zone[]; areaOf: Map<string, string>; wallPanels: { no: string; face: string; code: string; w: number; h: number }[];
   zoneOfFace: (face: string) => string | undefined; title: string; rules: LayoutRules | null;
 }) {
-  const areas = [...new Set(o.areaOf.values())].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
+  const areas = [...new Set(o.areaOf.values())].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
   // per code: count by area
   const byCode = new Map<string, Map<string, number>>();
   const bump = (code: string, area: string, n = 1) => { const m = byCode.get(code) ?? byCode.set(code, new Map()).get(code)!; m.set(area, (m.get(area) ?? 0) + n); };

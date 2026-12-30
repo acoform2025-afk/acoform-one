@@ -10,6 +10,7 @@
  *  • Props / prop heads at the chosen spacing; soffit corner along the top of every wall face.
  *  • Beams: two side panels of (depth − slab) and a bottom panel of the beam width, in 1200 mm lengths.
  */
+import type { PanelMark } from "./details";
 import type { Pt } from "@/lib/floor-plans/calc";
 import { fabSpec } from "./fabrication";
 import type { LayoutRules } from "./layout-rules";
@@ -35,8 +36,8 @@ export type StairPart = { code: string; desc: string; size: string; qty: number 
 export type StairLayout = StairGeo & { slope: number; angle: number; across: Fit; along: number[]; cheekH: number; landing: { l: number; w: number; across: Fit; along: number[] } | null; props: number; closed?: boolean; style?: "india" | "china"; rows?: StairRow[]; parts?: StairPart[] };
 export type PanelOptions = { faceEdits?: Record<string, number[]>; extCorners?: number; upstands?: { h: number; length: number; label: string }[]; sunk?: { depth: number; perimeter: number; area: number }[]; rules?: LayoutRules; zoneDeck?: { panels: { code: string; w: number; L: number; custom: boolean }[]; specialArea: number; area: number; zones: number }; stairs?: StairGeo[]; stairSets?: { code: string; label: string; area: number }[]; tieH?: number; tieV?: number; columns?: ColumnRun[]; clearH?: number; sunkFlat?: boolean; stdHeight: number; kgPerM2: number; propSpacing: number; deckLen: number; soffitArea: number; slabMm: number; endMax?: number; tolerance?: number; openings?: OpeningCut[] };
 
-export type BomRow = { code: string; description: string; group: "wall" | "wall-top" | "column" | "end" | "corner" | "deck" | "beam" | "upstand" | "stair" | "drop" | "filler" | "accessory"; w: number; h: number; qty: number; area: number; weight: number; custom: boolean; unit?: string; sub?: string; basis?: string };
-export type FaceLayout = { code: string; length: number; height: number; panels: number[]; filler: number; top: number; geo?: FaceGeo; geo3?: FaceGeo & { z0: number }; set?: "column"; end?: boolean; odd?: number[]; ties?: number[]; opposed?: boolean; full?: number; geoFull?: FaceGeo; ic?: [number, number]; sc?: number; noDeck?: boolean; outer?: boolean; drop?: { mm: number; from: number; to: number; strip: boolean; within?: boolean }; opp?: { code: string; thk: number; mm: number }[] };   // odd: which of the panels are made to size · ties: tie positions along the face (mm) · full / geoFull: the whole wall face, before the corner legs (ic) are taken off · sc: soffit-corner leg above the panels · drop: the stretch that stands in a sunk room (strip = a bottom strip of that height is laid under the panels; within = the slab over it drops too, so the panels above the strip are that much shorter) · opp: the faces on the other side of this wall · end: a wall end closed by a stop-end panel (filler = its width)
+export type BomRow = { code: string; description: string; group: "wall" | "wall-top" | "column" | "end" | "corner" | "deck" | "beam" | "upstand" | "stair" | "drop" | "filler" | "accessory"; w: number; h: number; qty: number; area: number; weight: number; custom: boolean; unit?: string; sub?: string; basis?: string; marks?: PanelMark[] };
+export type FaceLayout = { code: string; length: number; height: number; panels: number[]; filler: number; top: number; geo?: FaceGeo; geo3?: FaceGeo & { z0: number }; set?: "column"; end?: boolean; odd?: number[]; ties?: number[]; opposed?: boolean; full?: number; geoFull?: FaceGeo; ic?: [number, number]; sc?: number; noDeck?: boolean; outer?: boolean; drop?: { mm: number; from: number; to: number; strip: boolean; within?: boolean }; opp?: { code: string; thk: number; mm: number; from?: number; to?: number; rev?: boolean }[]; flip?: boolean; codes?: Record<string, string> };   // odd: which of the panels are made to size · ties: tie positions along the face (mm) · full / geoFull: the whole wall face, before the corner legs (ic) are taken off · sc: soffit-corner leg above the panels · drop: the stretch that stands in a sunk room (strip = a bottom strip of that height is laid under the panels; within = the slab over it drops too, so the panels above the strip are that much shorter) · opp: the faces on the other side of this wall (from … to = where along this face, rev = it runs the other way) · flip: seen from the front the panels run from right to left · codes: own codes of panels that carry a detail mark (panel index, + T for the top piece) · end: a wall end closed by a stop-end panel (filler = its width)
 export type PanelResult = {
   bom: BomRow[]; faces: FaceLayout[]; elements: ElementRow[]; columns: ColumnLayout[]; beams: BeamLayout[]; stairs: StairLayout[];
   summary: { specials: { types: number; pcs: number; area: number }; panelArea: number; weight: number; accessoryWeight: number; standardPct: number; faceCount: number; faceLength: number; deckFillArea: number; props: number; kgPerM2: number; warnings: string[] };
@@ -203,7 +204,7 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
       continue;
     }
     const x = net[fi]!; let FH = x.H;
-    const common = { full: Math.round(f.length), geoFull: f.geo, ic: [x.l0, x.l1] as [number, number], sc: x.sc, ...(f.noDeck && off ? { noDeck: true } : {}), ...(f.outer ? { outer: true } : {}) };
+    const common = { full: Math.round(f.length), geoFull: f.geo, ic: [x.l0, x.l1] as [number, number], sc: x.sc, ...(f.noDeck && off ? { noDeck: true } : {}), ...(f.outer ? { outer: true } : {}), ...(f.n && f.geo && (f.geo.b[0] - f.geo.a[0]) * f.n[1] - (f.geo.b[1] - f.geo.a[1]) * f.n[0] < 0 ? { flip: true } : {}) };
     if (x.isEnd) {           // wall end / return: closed with a stop-end, not wall panels
       ends++;
       const w = Math.round(f.length / 5) * 5;
@@ -221,7 +222,7 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
     }
     const plan = plans[fi], fit = { panels: plan.panels, left: plan.left };
     const isOdd = (k: number) => plan.odd.includes(k);
-    const opp = (plan.opp ?? []).map((q) => ({ code: faces[q.j].code, thk: q.thk, mm: Math.round(q.mm) }));
+    const opp = (plan.opp ?? []).map((q) => ({ code: faces[q.j].code, thk: q.thk, mm: Math.round(q.mm), from: Math.round(q.from), to: Math.round(q.to), rev: q.rev }));
     // sunk room: a bottom strip as high as the drop goes under each panel, so the panels themselves stay at the level of
     // the other face of the wall and the ties and pin holes still line up. Soffit level: the wall is taller by the strip;
     // slab dropping as a whole: the wall ends lower too, so the top piece is that much shorter.

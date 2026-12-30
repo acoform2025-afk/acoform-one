@@ -62,6 +62,11 @@ function Panel({ s, no }: { s: FabSpec; no: number }) {
           {/* pin holes on the four edge rails */}
           {s.holesH.map((z, i) => <G key={`h${i}`}><Circle cx={x0 + inset} cy={Y(z)} r={r} fill="#fff" stroke={RED} strokeWidth={0.7} /><Circle cx={x0 + w - inset} cy={Y(z)} r={r} fill="#fff" stroke={RED} strokeWidth={0.7} /></G>)}
           {s.holesW.map((z, i) => <G key={`w${i}`}><Circle cx={X(z)} cy={y0 + inset} r={r} fill="#fff" stroke={RED} strokeWidth={0.7} /><Circle cx={X(z)} cy={y0 + h - inset} r={r} fill="#fff" stroke={RED} strokeWidth={0.7} /></G>)}
+          {/* sleeve holes, chamfer / drip strips */}
+          {(s.marks ?? []).map((m, i) => m.kind === "sleeve"
+            ? <G key={`m${i}`}><Circle cx={X(m.x)} cy={Y(m.z)} r={Math.max(2.5, (m.size / 2) * sc)} fill="#fff" stroke="#7c3aed" strokeWidth={1} /><Line x1={X(m.x)} y1={Y(m.z)} x2={X(m.x)} y2={Y(0)} stroke="#7c3aed" strokeWidth={0.3} strokeDasharray="2 2" /><Line x1={X(0)} y1={Y(m.z)} x2={X(m.x)} y2={Y(m.z)} stroke="#7c3aed" strokeWidth={0.3} strokeDasharray="2 2" />{T(X(m.x) + Math.max(2.5, (m.size / 2) * sc) + 2, Y(m.z) - 3, `Ø${m.size}: ${Math.round(m.x)} / ${Math.round(m.z)}`, 6.5, "#7c3aed")}</G>
+            : m.kind === "chamfer" ? <Rect key={`m${i}`} x={m.x > 0 ? x0 + w - 3 : x0} y={y0} width={3} height={h} fill="#7c3aed" />
+            : s.h >= s.w ? <Line key={`m${i}`} x1={x0 + w / 2} y1={y0} x2={x0 + w / 2} y2={y0 + h} stroke="#7c3aed" strokeWidth={2} /> : <Line key={`m${i}`} x1={x0} y1={y0 + h / 2} x2={x0 + w} y2={y0 + h / 2} stroke="#7c3aed" strokeWidth={2} />)}
           {/* hole chain along the height (left) */}
           <Line x1={x0 - 14} y1={Y(0)} x2={x0 - 14} y2={Y(s.h)} stroke="#111" strokeWidth={0.4} />
           {[0, ...s.holesH, s.h].map((z, i) => <Line key={`dh${i}`} x1={x0 - 17} y1={Y(z)} x2={x0 - 11} y2={Y(z)} stroke="#111" strokeWidth={0.4} />)}
@@ -89,6 +94,7 @@ function Panel({ s, no }: { s: FabSpec; no: number }) {
         <Text style={{ marginTop: 3 }}>Total {s.kgEach.toFixed(2)} kg × {s.qty} = <Text style={{ fontWeight: "bold" }}>{(s.kgEach * s.qty).toFixed(1)} kg</Text></Text>
         <Text style={{ marginTop: 4, color: GRAY }}>Holes: height edges {s.holesH.length} each · width edges {s.holesW.length} each · {ruleText(s.kind)} (ACOFORM standard — same grid as the standard panels).</Text>
         <Text style={{ color: GRAY }}>Ribs: {s.ribs.length} @ {FAB.ribPitch} across the {s.ribAcross === "w" ? "width" : "height"}.</Text>
+        {s.marks?.length ? <Text style={{ color: "#7c3aed", marginTop: 2, fontWeight: "bold" }}>{s.marks.map((m) => m.kind === "sleeve" ? `Sleeve hole Ø${m.size}: ${Math.round(m.x)} from the left edge, ${Math.round(m.z)} from the base, looking at the back (rib side)` : m.kind === "chamfer" ? `Chamfer strip ${m.size} × ${m.size} on the ${m.x > 0 ? "right" : "left"} edge, concrete side (left / right looking at the back)` : `Drip groove strip ${m.size} on the concrete side, along the panel (position as per architect)`).join(" · ")}</Text> : null}
         {s.warnings.map((w) => <Text key={w} style={{ color: RED, marginTop: 2 }}>! {w}</Text>)}
       </View>
     </View>

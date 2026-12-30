@@ -228,17 +228,17 @@ export function layoutZone(code: string, z: { rings: Pt[][]; area: number; box: 
 }
 
 /** Every wall panel numbered face by face (F12-01 …), in the order laid from the start of the face. */
-export function wallPanelNumbers(faces: { code: string; height: number; panels: number[]; filler: number; top: number; end?: boolean; odd?: number[]; drop?: FaceLayout["drop"] }[], stdHeight: number, codeFor: (w: number) => string) {
+export function wallPanelNumbers(faces: { code: string; height: number; panels: number[]; filler: number; top: number; end?: boolean; odd?: number[]; drop?: FaceLayout["drop"]; codes?: Record<string, string> }[], stdHeight: number, codeFor: (w: number) => string) {
   const out: { no: string; face: string; code: string; w: number; h: number }[] = [];
   for (const f of faces) {
     let k = 0;
     for (const s of stripPieces(f)) out.push({ no: `${f.code}-${String(s.k + 1).padStart(2, "0")}B`, face: f.code, code: `WB-${s.w}-${f.drop!.mm}`, w: s.w, h: f.drop!.mm });
     for (const [i, w] of f.panels.entries()) {
-      if (f.odd?.includes(i)) { out.push({ no: `${f.code}-${String(++k).padStart(2, "0")}F`, face: f.code, code: `WF-${w}-${f.height}`, w, h: f.height }); continue; }
-      out.push({ no: `${f.code}-${String(++k).padStart(2, "0")}`, face: f.code, code: codeFor(w), w, h: stdHeight });
-      if (f.top > 0) out.push({ no: `${f.code}-${String(k).padStart(2, "0")}T`, face: f.code, code: `WT-${w}-${f.top}`, w, h: f.top });
+      if (f.odd?.includes(i)) { out.push({ no: `${f.code}-${String(++k).padStart(2, "0")}F`, face: f.code, code: f.codes?.[i] ?? `WF-${w}-${f.height}`, w, h: f.height }); continue; }
+      out.push({ no: `${f.code}-${String(++k).padStart(2, "0")}`, face: f.code, code: f.codes?.[i] ?? codeFor(w), w, h: stdHeight });
+      if (f.top > 0) out.push({ no: `${f.code}-${String(k).padStart(2, "0")}T`, face: f.code, code: f.codes?.[`${i}T`] ?? `WT-${w}-${f.top}`, w, h: f.top });
     }
-    if (f.filler) out.push({ no: `${f.code}-${String(++k).padStart(2, "0")}${f.end ? "E" : "F"}`, face: f.code, code: f.end ? `SE-${f.filler}-${f.height}` : `WF-${f.filler}-${f.height}`, w: f.filler, h: f.height });
+    if (f.filler) out.push({ no: `${f.code}-${String(++k).padStart(2, "0")}${f.end ? "E" : "F"}`, face: f.code, code: f.end ? `SE-${f.filler}-${f.height}` : f.codes?.[f.panels.length] ?? `WF-${f.filler}-${f.height}`, w: f.filler, h: f.height });
   }
   return out;
 }

@@ -8,14 +8,14 @@ import QRCode from "qrcode";
 import type { BomRow } from "@/lib/design-engine/floor-panels";
 import type { Pack } from "./packing";
 
-export type PanelLabel = { code: string; desc: string; family: string; w: number; h: number; no: string; bundle: string; special: boolean; k: number; n: number };
+export type PanelLabel = { code: string; desc: string; family: string; w: number; h: number; no: string; bundle: string; special: boolean; k: number; n: number; flat?: string; repeat?: string };
 
 export const LABEL_FAMILY: Record<string, string> = {
   wall: "Wall panel", "wall-top": "Wall top panel", column: "Column panel", end: "Wall end", corner: "Corner", deck: "Deck panel",
   beam: "Beam panel", upstand: "Upstand panel", stair: "Staircase panel", drop: "Drop formwork", filler: "Filler / special",
 };
 
-export function panelLabels(bom: BomRow[], packs: Pack[]): PanelLabel[] {
+export function panelLabels(bom: BomRow[], packs: Pack[], flats?: Map<string, { flat: string; repeat: string }>): PanelLabel[] {
   const out: Omit<PanelLabel, "k" | "n">[] = [];
   const row = new Map(bom.map((r) => [r.code, r]));
   const packed = new Map<string, number>();
@@ -29,12 +29,12 @@ export function panelLabels(bom: BomRow[], packs: Pack[]): PanelLabel[] {
     const left = Math.max(0, Math.round(r.qty) - (packed.get(r.code) ?? 0));
     for (let i = 1; i <= left; i++) out.push({ code: r.code, desc: r.description, family: LABEL_FAMILY[r.group] ?? r.group, w: r.w, h: r.h, no: `${r.code}#${String(i).padStart(3, "0")}`, bundle: "", special: r.custom });
   }
-  return out.map((x, i) => ({ ...x, k: i + 1, n: out.length }));
+  return out.map((x, i) => ({ ...x, k: i + 1, n: out.length, ...flats?.get(x.no) }));
 }
 
 /** Link the QR opens: the panel page of the app, with the label details (shown at once, without re-running the design). */
 export function labelUrl(origin: string, planId: string, l: PanelLabel) {
-  const q = new URLSearchParams({ n: l.no, c: l.code, s: `${l.w}x${l.h}`, ...(l.bundle ? { b: l.bundle } : {}) });
+  const q = new URLSearchParams({ n: l.no, c: l.code, s: `${l.w}x${l.h}`, ...(l.bundle ? { b: l.bundle } : {}), ...(l.flat ? { f: l.flat, r: l.repeat ?? "" } : {}) });
   return `${origin}/q/${planId}?${q.toString()}`;
 }
 

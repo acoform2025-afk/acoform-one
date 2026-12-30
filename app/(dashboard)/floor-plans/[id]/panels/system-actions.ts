@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { hasPermission } from "@/lib/auth/permissions";
 import type { Json } from "@/lib/types/database";
+import { cleanDetails, type DetailMark } from "@/lib/design-engine/details";
+import { cleanFlats } from "@/lib/floor-plans/flats";
 
 /** Formwork system for one floor plan ("" = company setting). */
 export async function setPlanSystem(formData: FormData) {
@@ -50,4 +52,35 @@ export async function setPlanSunk(formData: FormData) {
   t.params = p;
   await supabase.from("floor_plans").update({ takeoff: t as unknown as Json }).eq("id", id);
   revalidatePath(`/floor-plans/${id}`, "layout");
+}
+
+/** Flats of the floor, left to right ("101, 102, 103, 104"), and rooms moved to another flat ("M12 = 102"). */
+export async function setPlanFlats(formData: FormData) {
+  if (!(await hasPermission("quotations", "create"))) return;
+  const id = String(formData.get("plan") ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return;
+  const supabase = await createClient();
+  const { data: plan } = await supabase.from("floor_plans").select("takeoff").eq("id", id).maybeSingle();
+  if (!plan?.takeoff || typeof plan.takeoff !== "object") return;
+  const t = { ...(plan.takeoff as Record<string, unknown>) };
+  const f = cleanFlats(String(formData.get("names") ?? ""), String(formData.get("moves") ?? ""));
+  if (f) t.flats = f; else delete t.flats;
+  await supabase.from("floor_plans").update({ takeoff: t as unknown as Json }).eq("id", id);
+  revalidatePath(`/floor-plans/${id}`, "layout");
+}
+
+/** Sleeves, chamfers and drip grooves of this plan (the whole list is saved). */
+export async function savePlanDetails(planId: string, marks: DetailMark[]): Promise<{ ok?: boolean; error?: string }> {
+  if (!(await hasPermission("quotations", "create"))) return { error: "You do not have permission to change this layout." };
+  if (!/^[0-9a-f-]{36}$/i.test(planId)) return { error: "Invalid floor plan." };
+  const clean = cleanDetails(marks);
+  const supabase = await createClient();
+  const { data: plan } = await supabase.from("floor_plans").select("takeoff").eq("id", planId).maybeSingle();
+  if (!plan?.takeoff || typeof plan.takeoff !== "object") return { error: "Floor plan not found." };
+  const t = { ...(plan.takeoff as Record<string, unknown>) };
+  if (clean.length) t.details = clean; else delete t.details;
+  const { error } = await supabase.from("floor_plans").update({ takeoff: t as unknown as Json }).eq("id", planId);
+  if (error) return { error: "Could not save: " + error.message };
+  revalidatePath(`/floor-plans/${planId}`, "layout");
+  return { ok: true };
 }
