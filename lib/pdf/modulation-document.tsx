@@ -60,6 +60,7 @@ function Elevation({ t, sc, tieH, tieV, stdHeight }: { t: ModType; sc: number; t
           {top > 0 && !p.odd && p.w * sc > 9 && top * sc > 6 ? <Text x={X(p.x + p.w / 2) - 6} y={Y(main + top / 2) + 2} style={{ fontSize: fs - 0.8, fontFamily: "Carlito", color: GRAY }}>{String(top)}</Text> : null}
         </G>
       ))}
+      {f.drop?.strip ? <G><Rect x={X(f.drop.from)} y={Y(0)} width={(f.drop.to - f.drop.from) * sc} height={Math.max(2, f.drop.mm * sc)} fill={FILL} stroke={RED} strokeWidth={0.5} /><Text x={X(f.drop.to) + 1.5} y={Y(0) + 6} style={{ fontSize: 5.2, fontFamily: "Carlito", color: RED }}>{`strip ${f.drop.mm}`}</Text></G> : null}
       {f.filler > 0 ? (
         <G>
           <Rect x={X(run)} y={Y(H)} width={f.filler * sc} height={H * sc} fill={FILL} stroke={RED} strokeWidth={0.7} />

@@ -4,6 +4,8 @@
  * zone is filled with deck panels in rows of the deck length with a mid beam (prop-head line) between rows, and
  * every panel gets a number (M12-07). Coordinates in metres (plan axes: x right, y down).
  */
+import type { FaceLayout } from "@/lib/design-engine/floor-panels";
+import { stripPieces } from "@/lib/design-engine/wall-faces";
 import polygonClipping, { type MultiPolygon, type Polygon } from "polygon-clipping";
 import { polyArea, type Pt } from "./calc";
 import { fillRun, intervalsAt, overlap } from "@/lib/design-engine/floor-panels";
@@ -226,10 +228,11 @@ export function layoutZone(code: string, z: { rings: Pt[][]; area: number; box: 
 }
 
 /** Every wall panel numbered face by face (F12-01 …), in the order laid from the start of the face. */
-export function wallPanelNumbers(faces: { code: string; height: number; panels: number[]; filler: number; top: number; end?: boolean; odd?: number[] }[], stdHeight: number, codeFor: (w: number) => string) {
+export function wallPanelNumbers(faces: { code: string; height: number; panels: number[]; filler: number; top: number; end?: boolean; odd?: number[]; drop?: FaceLayout["drop"] }[], stdHeight: number, codeFor: (w: number) => string) {
   const out: { no: string; face: string; code: string; w: number; h: number }[] = [];
   for (const f of faces) {
     let k = 0;
+    for (const s of stripPieces(f)) out.push({ no: `${f.code}-${String(s.k + 1).padStart(2, "0")}B`, face: f.code, code: `WB-${s.w}-${f.drop!.mm}`, w: s.w, h: f.drop!.mm });
     for (const [i, w] of f.panels.entries()) {
       if (f.odd?.includes(i)) { out.push({ no: `${f.code}-${String(++k).padStart(2, "0")}F`, face: f.code, code: `WF-${w}-${f.height}`, w, h: f.height }); continue; }
       out.push({ no: `${f.code}-${String(++k).padStart(2, "0")}`, face: f.code, code: codeFor(w), w, h: stdHeight });

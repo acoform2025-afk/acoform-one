@@ -7,6 +7,7 @@ import { fmtArea } from "@/lib/floor-plans/calc";
 import { hasPermission } from "@/lib/auth/permissions";
 import { CreateBom } from "./create-bom";
 import { SystemSelect } from "./system-select";
+import { SunkInput } from "./sunk-input";
 import { ColumnSetsInput } from "./column-sets-input";
 import { wallMarks } from "@/lib/design-engine/floor-panels";
 import { PRESETS, describeLayoutRules } from "@/lib/design-engine/layout-rules";
@@ -63,6 +64,7 @@ export default async function PanelsPage({ params, searchParams }: { params: Pro
         <div className="flex flex-wrap gap-2">
           <a href={`/floor-plans/${id}/panels/drawing?${qs}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-md border border-graphite-700 px-3 py-2 text-xs font-medium text-graphite-200 hover:bg-graphite-800"><Download className="size-3.5" />Layout drawing PDF</a>
           <a href={`/floor-plans/${id}/panels/assembly?${qs}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-md bg-brand-orange px-3 py-2 text-xs font-medium text-white hover:opacity-90"><Download className="size-3.5" />Formwork assembly diagram PDF (every panel with its code)</a>
+          <a href={`/floor-plans/${id}/panels/sections?${qs}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-md bg-brand-orange px-3 py-2 text-xs font-medium text-white hover:opacity-90"><Download className="size-3.5" />Section sheets PDF (every wall &amp; beam type)</a>
           <a href={`/floor-plans/${id}/panels/modulation?${qs}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-md bg-brand-orange px-3 py-2 text-xs font-medium text-white hover:opacity-90"><Download className="size-3.5" />Modulation drawings PDF (walls, columns, beams, stairs)</a>
           <Link href={`/floor-plans/${id}/panels/package?${qs}`} className="inline-flex items-center gap-1.5 rounded-md bg-graphite-100 px-3 py-2 text-xs font-semibold text-graphite-950 hover:opacity-90">Design package (all drawings &amp; lists)</Link>
           <Link href={`/floor-plans/${id}/site`} className="inline-flex items-center gap-1.5 rounded-md border border-signal-amber px-3 py-2 text-xs font-medium text-signal-amber hover:bg-graphite-800">Site reports (learn from the site)</Link>
@@ -104,6 +106,8 @@ export default async function PanelsPage({ params, searchParams }: { params: Pro
           <p className="mt-3 text-xs text-signal-green">All clarifications are closed: levels, slab, beams and openings are as confirmed.</p>
         );
       })()}
+
+      {r.inp.sunk.length || r.inp.sunkZones.length ? <SunkInput planId={id} areas={Math.max(r.inp.sunk.length, r.inp.sunkZones.length)} stated={r.inp.sunkStated} depth={r.t.params.sunkDepthMm} flat={r.t.params.sunkSoffit === "flat"} canEdit={canEditPlan} /> : null}
 
       <form className="mt-4 flex flex-wrap items-end gap-3 rounded-lg border border-graphite-800 bg-graphite-900 p-3 text-xs">
         <label className="flex flex-col gap-1"><span className="uppercase tracking-wide text-graphite-500">Standard wall panel height (mm)</span><input name="h" type="number" defaultValue={opt.stdHeight} className="w-32 rounded border border-graphite-700 bg-graphite-950 px-2 py-1 text-sm text-graphite-100" /></label>

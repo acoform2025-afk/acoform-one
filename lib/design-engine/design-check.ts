@@ -11,9 +11,10 @@ import type { Pt } from "@/lib/floor-plans/calc";
 import type { Zone } from "@/lib/floor-plans/zones";
 import type { FaceLayout } from "./floor-panels";
 import { pinHoleCheck, type FabSpec } from "./fabrication";
+import { deckHoleGaps, offGridPanels, topGridOk } from "./hole-match";
 import { minOf, maxOf } from "@/lib/util/minmax";
 
-export type IssueKind = "model" | "face-fit" | "wall-clash" | "wall-in-concrete" | "deck-on-wall" | "deck-on-beam" | "deck-overlap" | "uncovered" | "pin-hole" | "face-height" | "leak" | "corner" | "beam-parts" | "back-rib" | "props";
+export type IssueKind = "model" | "face-fit" | "wall-clash" | "wall-in-concrete" | "deck-on-wall" | "deck-on-beam" | "deck-overlap" | "uncovered" | "pin-hole" | "hole-match" | "sunk-step" | "face-height" | "leak" | "corner" | "beam-parts" | "back-rib" | "props";
 export type Issue = { id: string; sev: "error" | "warn"; kind: IssueKind; where: string; detail: string; at?: Pt; z?: number };
 export const ISSUE_LABEL: Record<IssueKind, string> = {
   model: "Model check",
@@ -25,6 +26,8 @@ export const ISSUE_LABEL: Record<IssueKind, string> = {
   "deck-overlap": "Deck panels overlapping",
   uncovered: "Slab not covered by panels",
   "pin-hole": "Pin holes of special panels",
+  "hole-match": "Pin holes of neighbouring panels",
+  "sunk-step": "Walls beside sunk rooms",
   "face-height": "Wall panel height against clear height",
   leak: "Open gap — concrete can leak",
   corner: "Wall corners (internal / external)",
@@ -201,10 +204,33 @@ export function designCheck(o: CheckInput) {
   //    height under the slab; a face laid to another height on purpose (parapet, upstand) is not judged
   if (o.H > 0) for (const f of o.faces) {
     if (f.set === "column" || /-O\d+[HS]$/.test(f.code) || f.length < 300 || !(f.height > 0.6 * o.H)) continue;   // parapets / upstands are lower on purpose
-    const sc = f.sc ?? 0, d = f.height + sc - o.H;
-    const parts = `${f.panels.length ? Math.min(o.stdHeight, f.height) : f.height} panel${f.top ? ` + ${f.top} top` : ""}${sc ? ` + ${sc} soffit corner` : ""}`;
-    if (d < -5) add({ sev: d < -60 ? "error" : "warn", kind: "face-height", where: f.code, detail: `${parts} = ${Math.round(f.height + sc)} mm, but the clear height is ${Math.round(o.H)} mm — ${Math.round(-d)} mm of wall is left open at the top.` });
-    else if (d > 5) add({ sev: d > 150 ? "error" : "warn", kind: "face-height", where: f.code, detail: `${parts} = ${Math.round(f.height + sc)} mm, ${Math.round(d)} mm more than the clear height ${Math.round(o.H)} mm — the panels run into the slab above.` });
+    const sc = f.sc ?? 0, low = f.drop?.within ? f.drop.mm : 0, d = f.height + low + sc - o.H;
+    const parts = `${low ? `${low} bottom strip + ` : ""}${f.panels.length ? Math.min(o.stdHeight, f.height) : f.height} panel${f.top ? ` + ${f.top} top` : ""}${sc ? ` + ${sc} soffit corner` : ""}`;
+    if (d < -5) add({ sev: d < -60 ? "error" : "warn", kind: "face-height", where: f.code, detail: `${parts} = ${Math.round(f.height + low + sc)} mm, but the clear height is ${Math.round(o.H)} mm — ${Math.round(-d)} mm of wall is left open at the top.` });
+    else if (d > 5) add({ sev: d > 150 ? "error" : "warn", kind: "face-height", where: f.code, detail: `${parts} = ${Math.round(f.height + low + sc)} mm, ${Math.round(d)} mm more than the clear height ${Math.round(o.H)} mm — the panels run into the slab above.` });
+  }
+  // ── pin holes of neighbouring panels, from where the panels really stand
+  {
+    const at = new Map(faceFrames(o.faces, o.mpp, o.walls).map((fr) => [fr.f.code, fr]));
+    const off = o.faces.map((f) => ({ f, bad: offGridPanels(f) })).filter((x) => x.bad.length);
+    if (off.length) {
+      const by = new Map<number, number>(); for (const x of off) for (const b of x.bad) by.set(b.after, (by.get(b.after) ?? 0) + 1);
+      const why = [...by.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([w, n]) => `${w} (${n})`).join(", ");
+      add({ sev: "warn", kind: "hole-match", where: off.slice(0, 12).map((x) => x.f.code).join(", ") + (off.length > 12 ? ` … +${off.length - 12}` : ""), detail: `Top edge against the soffit corner: ${off.reduce((s, x) => s + x.bad.length, 0)} wall panels on ${off.length} of ${o.faces.filter((f) => !f.end && !f.noDeck && f.panels.length).length} faces stand off the 50 mm hole grid, because of panels whose width is not a multiple of 50: width (panels affected) ${why}. Drill the soffit corner to suit or use slotted holes there.` });
+    }
+    const split = o.faces.filter((f) => f.top > 0 && (f.filler > 0 || f.odd?.length) && !topGridOk(o.stdHeight, f.top));
+    if (split.length) add({ sev: "warn", kind: "hole-match", where: split.slice(0, 12).map((f) => f.code).join(", ") + (split.length > 12 ? ` … +${split.length - 12}` : ""), detail: `The holes of the top panel over a ${o.stdHeight} panel do not meet the holes of the one-piece filler beside it on ${split.length} faces — drill the filler to the standard + top pattern.` });
+    let shown = 0;
+    for (const z of o.zones) {
+      const g = deckHoleGaps(z.panels); if (!g.length) continue; if (shown++ >= 60) break;
+      add({ sev: "warn", kind: "hole-match", where: `Zone ${z.code}`, detail: `Deck panels side by side without a common pin hole: ${g.slice(0, 6).map((x) => `${x.a} / ${x.b} (shifted ${x.shift} mm)`).join(", ")}${g.length > 6 ? ` … +${g.length - 6}` : ""}. Start both rows on the same 100 mm grid or drill extra holes.`, at: g[0].at, z: Hm });
+    }
+    // ── walls beside sunk rooms where a strip of the drop cannot keep the two faces level
+    for (const f of o.faces) if (f.drop && !f.drop.strip && f.opposed) {
+      const fr = at.get(f.code);
+      const part = f.drop.from > 15 || f.drop.to < f.length - 15;
+      add({ sev: "warn", kind: "sunk-step", where: f.code, detail: `This face stands ${f.drop.mm} mm lower (sunk room${part ? `, only from ${f.drop.from} to ${f.drop.to} mm along the face` : ""}) and the slab over it drops too, but the ${part ? "step falls inside the face" : "top piece is too short to take a bottom strip"} — tie holes will not line up with the other side. Lay this face by hand.`, ...(fr ? { at: [(fr.a[0] + fr.b[0]) / 2, (fr.a[1] + fr.b[1]) / 2] as Pt, z: 0.1 } : {}) });
+    }
   }
   // ── pin holes of special panels
   for (const p of pinHoleCheck(o.specs)) add({ sev: "warn", kind: "pin-hole", where: p.code, detail: p.issue });

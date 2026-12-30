@@ -59,7 +59,10 @@ export function mergeStructural(arch: DxfAuto, str: DxfAuto, link: { dx: number;
   // columns: the structural layout's
   if (str.columns.length) { out.columns = str.columns; out.columnRings = (str.columnRings ?? []).map(TR); }
   // sunk slabs and upstands: both drawings (the structural one usually states the depth)
-  if (str.sunk?.length) out.sunk = [...(arch.sunk ?? []), ...str.sunk];
+  if (str.sunk?.length) {
+    const mv = str.sunk.map((x) => { if (!x.box) return x; const a = T([x.box[0], x.box[1]]), b = T([x.box[2], x.box[3]]); return { ...x, box: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])] as [number, number, number, number] }; });
+    out.sunk = [...(arch.sunk ?? []), ...mv];
+  }
   if (str.upstands?.length) out.upstands = [...(arch.upstands ?? []), ...str.upstands.filter((u) => !(arch.upstands ?? []).some((v) => v.label === u.label && Math.abs(v.length - u.length) < 0.5))];
   // cut-outs: the structural ones that the architect's plan does not show
   const archOpen = arch.openingLoops ?? [];

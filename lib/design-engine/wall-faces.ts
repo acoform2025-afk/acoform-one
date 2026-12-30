@@ -9,21 +9,21 @@
 import type { Pt } from "@/lib/floor-plans/calc";
 
 export type FaceIn = { length: number; ic0?: number; ic1?: number; n?: Pt; geo?: { a: Pt; b: Pt; off: number }; hand?: number[]; widths: number[]; skip?: boolean };
-export type FacePlan = { panels: number[]; odd: number[]; left: number; mirrored: boolean; ties: number[]; opposed: boolean };
+export type FacePlan = { panels: number[]; odd: number[]; left: number; mirrored: boolean; ties: number[]; opposed: boolean; opp?: { j: number; thk: number; mm: number }[] };
 type Fill = (run: number, widths: number[]) => { panels: number[]; left: number };
 
 /** Longest wall the two faces of which are looked for (mm between the faces). */
 const MAX_THK = 650, MIN_THK = 70;
 
 /** Pairs of faces that are the two sides of one wall, with where the other face lies along this one (mm from its start). */
-export function opposites(faces: FaceIn[]): { j: number; from: number; to: number; rev: boolean }[][] {
+export function opposites(faces: FaceIn[]): { j: number; from: number; to: number; rev: boolean; thk: number }[][] {
   const g = faces.map((f) => {
     if (!f.geo || !f.n || f.skip || !(f.length > 0)) return null;
     const { a, b, off } = f.geo; const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy); if (!L) return null;
     const u: Pt = [dx / L, dy / L], k = f.length / L;                          // mm per px
     return { a: [a[0] - u[1] * off, a[1] + u[0] * off] as Pt, u, k, n: f.n, L };
   });
-  const out: { j: number; from: number; to: number; rev: boolean }[][] = faces.map(() => []);
+  const out: { j: number; from: number; to: number; rev: boolean; thk: number }[][] = faces.map(() => []);
   for (let i = 0; i < faces.length; i++) {
     const A = g[i]; if (!A) continue;
     for (let j = 0; j < faces.length; j++) {
@@ -35,7 +35,7 @@ export function opposites(faces: FaceIn[]): { j: number; from: number; to: numbe
       const rev = A.u[0] * B.u[0] + A.u[1] * B.u[1] < 0, t1 = t0 + (rev ? -1 : 1) * faces[j].length;
       const from = Math.min(t0, t1), to = Math.max(t0, t1);
       if (Math.min(to, faces[i].length) - Math.max(from, 0) < 50) continue;
-      out[i].push({ j, from, to, rev });
+      out[i].push({ j, from, to, rev, thk: Math.round(-d / 5) * 5 });
     }
     out[i].sort((x, y) => x.from - y.from);
   }
@@ -95,6 +95,7 @@ export function planFaces(faces: FaceIn[], fill: Fill, o: { mirror: boolean; tol
     // ties: at this face's joints where no face laid before it already carries the ties of this wall
     const covered = opp[i].filter((q) => out[q.j]).map((q) => [q.from - 60, q.to + 60] as [number, number]);
     plan.opposed = opp[i].length > 0;
+    plan.opp = opp[i].map((q) => ({ j: q.j, thk: q.thk, mm: Math.min(q.to, f.length) - Math.max(q.from, 0) }));
     const pieces = [...plan.panels, ...(plan.left >= o.tol ? [plan.left] : [])];
     const joints: number[] = []; let run = 0; for (let k = 0; k + 1 < pieces.length; k++) { run += pieces[k]; joints.push(run); }
     const free: [number, number][] = []; let p0 = 0;
@@ -119,4 +120,12 @@ export function planFaces(faces: FaceIn[], fill: Fill, o: { mirror: boolean; tol
 /** The pieces of a face in the order they stand, standard or made to size (stretches repeated from the other face can hold an odd piece in the middle). */
 export function facePieces(f: { panels: number[]; odd?: number[]; filler: number }): { w: number; custom: boolean }[] {
   return [...f.panels.map((w, i) => ({ w, custom: !!f.odd?.includes(i) })), ...(f.filler ? [{ w: f.filler, custom: true }] : [])];
+}
+
+/** The bottom strips under the panels of a face that stands in a sunk room: which piece (k) and how wide. */
+export function stripPieces(f: { panels: number[]; filler: number; drop?: { from: number; to: number; strip: boolean } }): { k: number; w: number }[] {
+  const d = f.drop; if (!d?.strip) return [];
+  const out: { k: number; w: number }[] = []; let at = 0;
+  [...f.panels, ...(f.filler ? [f.filler] : [])].forEach((w, k) => { const c = Math.round((Math.min(at + w, d.to) - Math.max(at, d.from)) / 5) * 5; at += w; if (c >= 25) out.push({ k, w: c }); });
+  return out;
 }

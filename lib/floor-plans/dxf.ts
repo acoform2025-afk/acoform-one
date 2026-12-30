@@ -1832,14 +1832,14 @@ export function dxfAuto(model: DxfModel, rolesIn: Record<string, LayerRole>, uni
     wallRings: U.rings, wallLoose: loose.filter((l) => onFloor2(l)),
     // sunk slabs (toilets, balconies): their edge is formed with drop (suspended) formwork
     sunk: (() => {
-      const out: { depth: number; perimeter: number; area: number }[] = [];
+      const out: { depth: number; perimeter: number; area: number; box?: [number, number, number, number] }[] = [];
       const sl = model.paths.filter((p) => /sunk|降板|下沉|吊模/i.test(p.layer) && (!keep || keep(p)));
       const byL = new Map<string, DxfPath[]>(); for (const p of sl) (byL.get(p.layer) ?? byL.set(p.layer, []).get(p.layer)!).push(p);
       for (const [layer, ps] of byL) {
         const depth = Number(layer.match(/(\d{2,3})\s*mm/i)?.[1] ?? layer.match(/(\d{2,3})/)?.[1] ?? 0);
-        for (const r of closedLoops(ps, tol)) { const a = Math.abs(polyArea(r)) * u2; if (a >= 0.5) out.push({ depth, perimeter: polyLength(r, true) * u, area: a }); }
+        for (const r of closedLoops(ps, tol)) { const a = Math.abs(polyArea(r)) * u2; if (a >= 0.5) out.push({ depth, perimeter: polyLength(r, true) * u, area: a, box: [minOf(r.map((q) => q[0])), minOf(r.map((q) => q[1])), maxOf(r.map((q) => q[0])), maxOf(r.map((q) => q[1]))] }); }
       }
-      for (const x of sunkX) if (!keep || keep({ layer: "", pts: [[(x.box[0] + x.box[2]) / 2, (x.box[1] + x.box[3]) / 2]], closed: false })) out.push({ depth: x.depth, perimeter: x.perimeter, area: x.area });
+      for (const x of sunkX) if (!keep || keep({ layer: "", pts: [[(x.box[0] + x.box[2]) / 2, (x.box[1] + x.box[3]) / 2]], closed: false })) out.push({ depth: x.depth, perimeter: x.perimeter, area: x.area, box: x.box });
       // tags written in the room ("300 SUNK", "150THK 450DN"): the room is the smallest space the walls close round
       // the tag (a hole of the wall outline); one room counted once, the deepest tag in it
       if (!out.length) {
@@ -1866,7 +1866,7 @@ export function dxfAuto(model: DxfModel, rolesIn: Record<string, LayerRole>, uni
           const k = box.map((v) => Math.round(v * u * 10)).join(":");
           const o = got.get(k); if (!o || o.depth < tg.depth) got.set(k, { depth: tg.depth, box });
         }
-        for (const { depth, box } of got.values()) out.push({ depth, perimeter: 2 * ((box[2] - box[0]) + (box[3] - box[1])) * u, area: (box[2] - box[0]) * (box[3] - box[1]) * u2 });
+        for (const { depth, box } of got.values()) out.push({ depth, perimeter: 2 * ((box[2] - box[0]) + (box[3] - box[1])) * u, area: (box[2] - box[0]) * (box[3] - box[1]) * u2, box });
       }
       return out;
     })(),

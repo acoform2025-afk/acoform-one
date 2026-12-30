@@ -434,17 +434,36 @@ export function panelInputs(t: Takeoff, model: DxfModel | null, rules: MeasureRu
   // for the training record: drawing units → plan metres, the reader's keep / drop decision, and the plan's own region
   const reg = t.dxf?.region;
   const readFrame = frame ? { toM: (q: Pt): Pt => toM(frame!.toPx(q)), inRegion: reg ? (q: Pt) => { const [x, y] = frame!.toPx(q); return x >= reg[0] && x <= reg[2] && y >= reg[1] && y <= reg[3]; } : undefined, onFloor: auto?.onFloor } : null;
+  // sunk rooms (toilets, balconies) in plan metres: from the drawing, and slabs drawn by hand with a level below zero
+  const sunk = (auto?.sunk ?? []).map((x) => (x.depth > 0 ? x : { ...x, depth: Math.max(0, Number(t.params.sunkDepthMm) || 0) }));
+  const sunkZones: { depth: number; box: [number, number, number, number] }[] = [];
+  if (frame) for (const x of sunk) if (x.box && x.depth > 0) {
+    const p = toM(frame.toPx([x.box[0], x.box[1]])), q = toM(frame.toPx([x.box[2], x.box[3]]));
+    sunkZones.push({ depth: x.depth, box: [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])] });
+  }
+  if (mpp > 0) for (const s of g.shapes) if (s.kind === "slab" && Number(s.lvl) < 0 && s.pts.length >= 2) { const xs = s.pts.map((p) => p[0] * mpp), ys = s.pts.map((p) => p[1] * mpp); sunkZones.push({ depth: Math.abs(Number(s.lvl)), box: [minOf(xs), minOf(ys), maxOf(xs), maxOf(ys)] }); }
   // every face: the way its open (formwork) side looks, whether that is outside the building, and whether a slab meets its top
   // (no slab outside the building nor over a duct / lift / stair well: no soffit corner there)
   if (mpp > 0) {
     for (const fr of faceFrames(faces as never, mpp, zoneWalls)) {
       const F = fr.f as unknown as Face; if (F.part) continue;
       F.n = fr.n;
+      // the stretch of this face that stands in a sunk room (points 100 mm in front of the wall)
+      if (sunkZones.length) {
+        const LM = Math.hypot(fr.b[0] - fr.a[0], fr.b[1] - fr.a[1]), k = Math.max(1, Math.round(LM / 0.05));
+        for (const z of sunkZones) {
+          let t0 = -1, t1 = -1;
+          for (let i = 0; i <= k; i++) { const t = (LM * i) / k, x = fr.a[0] + fr.u[0] * t + fr.n[0] * 0.1, y = fr.a[1] + fr.u[1] * t + fr.n[1] * 0.1; if (x >= z.box[0] - 0.02 && x <= z.box[2] + 0.02 && y >= z.box[1] - 0.02 && y <= z.box[3] + 0.02) { if (t0 < 0) t0 = t; t1 = t; } }
+          if (t1 - t0 < 0.1) continue;
+          const f0 = t0 < 0.12 ? 0 : t0, f1 = t1 > LM - 0.12 ? LM : t1;
+          if (!F.drop || z.depth > F.drop.mm) F.drop = { mm: z.depth, from: Math.round(f0 * 1000), to: Math.round(f1 * 1000) };
+        }
+      }
       if (!decks.length) continue;
       const q: Pt = [(fr.a[0] + fr.b[0]) / 2 + fr.n[0] * 0.15, (fr.a[1] + fr.b[1]) / 2 + fr.n[1] * 0.15];
       const on = decks.filter((d) => inRingsM(q, [d.pts]));
       if (!on.length) { F.outer = true; F.noDeck = true; } else if (on.every((d) => d.holes.some((h) => inRingsM(q, [h])))) F.noDeck = true;
     }
   }
-  return { faces, decks, beams, corners, extCorners, upstands: auto?.upstands ?? [], openings, columns, totals, shell: g, stairSets, stairs, zoneWalls, zoneGaps, zoneBeams, zoneCols, zoneBeam3, zoneStairs, zoneStairOrient, zoneOpenings, zoneArch: archItems, sunk: auto?.sunk ?? [], readNotes, readFrame };
+  return { faces, decks, beams, corners, extCorners, upstands: auto?.upstands ?? [], openings, columns, totals, shell: g, stairSets, stairs, zoneWalls, zoneGaps, zoneBeams, zoneCols, zoneBeam3, zoneStairs, zoneStairOrient, zoneOpenings, zoneArch: archItems, sunk, sunkZones, sunkStated: (auto?.sunk ?? []).filter((x) => x.depth > 0).map((x) => x.depth), readNotes, readFrame };
 }

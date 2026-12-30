@@ -56,6 +56,8 @@ export type Params = {
   doorHMm?: number;         // door opening height (mm above the slab), from the drawing's door tags / schedule; default 2100
   sillMm?: number;          // window sill height (sill wall under windows found in wall openings), default 900    // beams / lintels over wall openings found on the drawing (default on)
   stdHeightMm?: number;     // standard wall-panel height for this plan (mm), overrides the company rule
+  sunkDepthMm?: number;    // drop of the sunk rooms whose depth is not written on the drawing
+  sunkSoffit?: "drops" | "flat";   // sunk rooms: the slab drops as a whole (its soffit too, default) or only the floor drops and the soffit stays level
   wallThkMm?: number;       // default thickness of drawn walls (3D view, wall tops)
 };
 
@@ -127,7 +129,7 @@ export type DxfAuto = {
   wallRings?: Pt[][];                               // merged wall outlines (drawing units) — every edge is a wall face
   wallLoose?: Pt[][];                               // wall lines not part of an outline (drawing units)
   columnWallEdges?: string[];                       // "ring:edge" of wall faces drawn on column layers (lift cores, shear walls)
-  sunk?: { depth: number; perimeter: number; area: number }[];   // sunk slab outlines: drop depth mm, edge m, area m²
+  sunk?: { depth: number; perimeter: number; area: number; box?: [number, number, number, number] }[];   // sunk slab outlines: drop depth mm, edge m, area m², where (drawing units)
   wallSeparate?: number[];                          // wall outline rings inside a "separate set" area (core cast separately)
   separateWall?: { faces: number; cols: number; colPerimeter: number };   // what was left out of the typical set, m
   wallOpenings?: { ring: number; edge: number; t0: number; t1: number; door: boolean; thk: number }[];   // door / window stretches of wall faces (drawing units along wallRings[ring] edge `edge`)

@@ -148,6 +148,7 @@ export function buildScene3(o: {
       panels.push({ p: [[p0[0], base + z0, p0[1]], [p1[0], base + z0, p1[1]], [p1[0], base + z1, p1[1]], [p0[0], base + z1, p0[1]]], k, c: mk && c.startsWith(f.code) ? `${f.code} [${mk}]${c.slice(f.code.length)}` : c, z: f.code, n: [nx * s, 0, ny * s] });
     };
     const Hm = f.height / 1000, main = Math.min(o.stdHeight / 1000, Hm), top = f.top / 1000;
+    if (f.drop?.strip) quad(f.drop.from, f.drop.to, -f.drop.mm / 1000, 0, "fill", `${f.code} · bottom strip ${f.drop.mm} high (sunk floor)`);
     let run = 0;
     // round pin + wedge at every vertical joint between neighbouring panels of this face, one every 300 mm up the joint (the hole pitch of the rail)
     {

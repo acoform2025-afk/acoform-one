@@ -14,11 +14,11 @@ import type { Pt } from "@/lib/floor-plans/calc";
 import { fabSpec } from "./fabrication";
 import type { LayoutRules } from "./layout-rules";
 import { minOf, maxOf } from "@/lib/util/minmax";
-import { planFaces } from "./wall-faces";
+import { planFaces, stripPieces } from "./wall-faces";
 
 export type CatPanel = { id: string; panel_code: string; panel_category: string; width_mm: number; height_mm: number; weight_kg: number; area_sqm: number };
 export type FaceGeo = { a: Pt; b: Pt; off: number };                                    // plan px; off = sideways offset (px)
-export type Face = { code: string; length: number; height: number; geo?: FaceGeo; geo3?: FaceGeo & { z0: number }; part?: "above" | "below"; set?: "column"; outer?: boolean; noDeck?: boolean; ic0?: boolean; ic1?: boolean; n?: Pt };   // ic0 / ic1: an internal corner at its start / end · n: the way the open side looks · noDeck: no slab meets its top
+export type Face = { code: string; length: number; height: number; geo?: FaceGeo; geo3?: FaceGeo & { z0: number }; part?: "above" | "below"; set?: "column"; outer?: boolean; noDeck?: boolean; ic0?: boolean; ic1?: boolean; n?: Pt; drop?: { mm: number; from: number; to: number } };   // ic0 / ic1: an internal corner at its start / end · n: the way the open side looks · noDeck: no slab meets its top
 // outer: the open (formwork) side faces outside the building   // geo3: where a piece over / under an opening sits (3D only; z0 mm above the floor)   // part: short piece over a door/window or below a window sill
 export type OpeningCut = { kind: "door" | "window"; w: number; h: number; t: number };                        // mm, one per opening (for reveals)                 // mm
 export type DeckPoly = { code: string; pts: Pt[]; holes: Pt[][] };                     // metres
@@ -29,14 +29,14 @@ export type ElementRow = { kind: "column" | "beam" | "deck"; code: string; size:
 export type StairGeo = { code: string; label: string; width: number; risers: number; riser: number; tread: number; waist: number; openSides: number; landingM2: number; flights: number; sets: number; assumed: boolean };
 export type Fit = { panels: number[]; filler: number };
 export type ColumnLayout = { code: string; w: number; d: number; h: number; qty: number; round: boolean; faceW: Fit; faceD: Fit; top: number; clamps: number };
-export type BeamLayout = { code: string; length: number; b: number; d: number; side: number; sides: number; bottom: boolean; pieces: number[]; props: number; cap?: number };   // cap: soffit-corner leg over the side panels
+export type BeamLayout = { code: string; length: number; b: number; d: number; side: number; sides: number; bottom: boolean; pieces: number[]; props: number; cap?: number; inner?: number; outer?: number };   // cap: soffit-corner leg over the side panels
 export type StairRow = { k: "D" | "CPP"; w: number };          // a row of the stair soffit along the slope (mm)
 export type StairPart = { code: string; desc: string; size: string; qty: number };   // per staircase (all its flights)
 export type StairLayout = StairGeo & { slope: number; angle: number; across: Fit; along: number[]; cheekH: number; landing: { l: number; w: number; across: Fit; along: number[] } | null; props: number; closed?: boolean; style?: "india" | "china"; rows?: StairRow[]; parts?: StairPart[] };
-export type PanelOptions = { faceEdits?: Record<string, number[]>; extCorners?: number; upstands?: { h: number; length: number; label: string }[]; sunk?: { depth: number; perimeter: number; area: number }[]; rules?: LayoutRules; zoneDeck?: { panels: { code: string; w: number; L: number; custom: boolean }[]; specialArea: number; area: number; zones: number }; stairs?: StairGeo[]; stairSets?: { code: string; label: string; area: number }[]; tieH?: number; tieV?: number; columns?: ColumnRun[]; clearH?: number; stdHeight: number; kgPerM2: number; propSpacing: number; deckLen: number; soffitArea: number; slabMm: number; endMax?: number; tolerance?: number; openings?: OpeningCut[] };
+export type PanelOptions = { faceEdits?: Record<string, number[]>; extCorners?: number; upstands?: { h: number; length: number; label: string }[]; sunk?: { depth: number; perimeter: number; area: number }[]; rules?: LayoutRules; zoneDeck?: { panels: { code: string; w: number; L: number; custom: boolean }[]; specialArea: number; area: number; zones: number }; stairs?: StairGeo[]; stairSets?: { code: string; label: string; area: number }[]; tieH?: number; tieV?: number; columns?: ColumnRun[]; clearH?: number; sunkFlat?: boolean; stdHeight: number; kgPerM2: number; propSpacing: number; deckLen: number; soffitArea: number; slabMm: number; endMax?: number; tolerance?: number; openings?: OpeningCut[] };
 
 export type BomRow = { code: string; description: string; group: "wall" | "wall-top" | "column" | "end" | "corner" | "deck" | "beam" | "upstand" | "stair" | "drop" | "filler" | "accessory"; w: number; h: number; qty: number; area: number; weight: number; custom: boolean; unit?: string; sub?: string; basis?: string };
-export type FaceLayout = { code: string; length: number; height: number; panels: number[]; filler: number; top: number; geo?: FaceGeo; geo3?: FaceGeo & { z0: number }; set?: "column"; end?: boolean; odd?: number[]; ties?: number[]; opposed?: boolean; full?: number; geoFull?: FaceGeo; ic?: [number, number]; sc?: number; noDeck?: boolean };   // odd: which of the panels are made to size · ties: tie positions along the face (mm) · full / geoFull: the whole wall face, before the corner legs (ic) are taken off · sc: soffit-corner leg above the panels · end: a wall end closed by a stop-end panel (filler = its width)
+export type FaceLayout = { code: string; length: number; height: number; panels: number[]; filler: number; top: number; geo?: FaceGeo; geo3?: FaceGeo & { z0: number }; set?: "column"; end?: boolean; odd?: number[]; ties?: number[]; opposed?: boolean; full?: number; geoFull?: FaceGeo; ic?: [number, number]; sc?: number; noDeck?: boolean; outer?: boolean; drop?: { mm: number; from: number; to: number; strip: boolean; within?: boolean }; opp?: { code: string; thk: number; mm: number }[] };   // odd: which of the panels are made to size · ties: tie positions along the face (mm) · full / geoFull: the whole wall face, before the corner legs (ic) are taken off · sc: soffit-corner leg above the panels · drop: the stretch that stands in a sunk room (strip = a bottom strip of that height is laid under the panels; within = the slab over it drops too, so the panels above the strip are that much shorter) · opp: the faces on the other side of this wall · end: a wall end closed by a stop-end panel (filler = its width)
 export type PanelResult = {
   bom: BomRow[]; faces: FaceLayout[]; elements: ElementRow[]; columns: ColumnLayout[]; beams: BeamLayout[]; stairs: StairLayout[];
   summary: { specials: { types: number; pcs: number; area: number }; panelArea: number; weight: number; accessoryWeight: number; standardPct: number; faceCount: number; faceLength: number; deckFillArea: number; props: number; kgPerM2: number; warnings: string[] };
@@ -126,7 +126,7 @@ export type WallMark = { code: string; face: FaceLayout; count: number; faces: s
 export function wallMarks(faces: FaceLayout[]): WallMark[] {
   const m = new Map<string, WallMark>();
   for (const f of faces) {
-    const key = `${f.panels.join(",")}|${(f.odd ?? []).join(",")}|${f.filler}|${f.top}|${f.height}`;
+    const key = `${f.panels.join(",")}|${(f.odd ?? []).join(",")}|${f.filler}|${f.top}|${f.height}|${f.drop?.strip ? `${f.drop.mm}:${f.drop.from}-${f.drop.to}` : ""}`;
     const t = m.get(key);
     if (t) { t.count++; t.faces.push(f.code); } else m.set(key, { code: "", face: f, count: 1, faces: [f.code] });
   }
@@ -192,7 +192,7 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
     return !x || x.isEnd || x.len < tol ? { ...base, skip: true } : { ...base, geo: x.geo, n: f.n, hand: o.faceEdits?.[f.code] };
   }), (run, ws) => fillRun(run, ws, R?.minFiller ?? 0, !!PK), { mirror: !!R?.mirrorFaces, tol, tieMax: sysStd ? R!.tieH : o.tieH && o.tieH > 0 ? o.tieH : 800 });
   if (off && !R!.soffitCornerLeg && o.soffitArea > 0) warnings.push("Soffit corner: its leg down the wall is not set (Settings → Panel layout rules), so wall tops and beam sides are listed to the full height under the slab. Enter the leg to have it taken off.");
-  let cornerClash = 0;
+  let cornerClash = 0; const icDrop = new Map<number, number>();
   for (const [fi, f] of faces.entries()) {
     if (f.length < 60) continue;
     if (f.part) {                        // piece over a door/window (lintel) or below a window sill
@@ -202,8 +202,8 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
       add(code, { code, description: f.part === "above" ? "Panel over opening (lintel / head)" : "Panel below window sill", group: "filler", w, h, custom: true }, 1);
       continue;
     }
-    const x = net[fi]!, FH = x.H;
-    const common = { full: Math.round(f.length), geoFull: f.geo, ic: [x.l0, x.l1] as [number, number], sc: x.sc, ...(f.noDeck && off ? { noDeck: true } : {}) };
+    const x = net[fi]!; let FH = x.H;
+    const common = { full: Math.round(f.length), geoFull: f.geo, ic: [x.l0, x.l1] as [number, number], sc: x.sc, ...(f.noDeck && off ? { noDeck: true } : {}), ...(f.outer ? { outer: true } : {}) };
     if (x.isEnd) {           // wall end / return: closed with a stop-end, not wall panels
       ends++;
       const w = Math.round(f.length / 5) * 5;
@@ -221,6 +221,17 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
     }
     const plan = plans[fi], fit = { panels: plan.panels, left: plan.left };
     const isOdd = (k: number) => plan.odd.includes(k);
+    const opp = (plan.opp ?? []).map((q) => ({ code: faces[q.j].code, thk: q.thk, mm: Math.round(q.mm) }));
+    // sunk room: a bottom strip as high as the drop goes under each panel, so the panels themselves stay at the level of
+    // the other face of the wall and the ties and pin holes still line up. Soffit level: the wall is taller by the strip;
+    // slab dropping as a whole: the wall ends lower too, so the top piece is that much shorter.
+    const dr = f.drop ? { mm: Math.round(f.drop.mm), from: Math.round(Math.max(0, f.drop.from - x.l0)), to: Math.round(Math.min(x.len, f.drop.to - x.l0)), strip: !!o.sunkFlat } as NonNullable<FaceLayout["drop"]> : undefined;
+    if (dr && !dr.strip && !(f.set === "column" && R?.columnsSeparate && R.coresWithColumns) && dr.from <= 15 && dr.to >= x.len - 15 && FH - o.stdHeight - dr.mm >= 50) { dr.strip = true; dr.within = true; FH -= dr.mm; }
+    if (dr?.strip) {
+      for (const p of stripPieces({ panels: plan.panels, filler: plan.left >= tol ? r5(plan.left) : 0, drop: dr })) add(`WB-${p.w}-${dr.mm}`, { code: `WB-${p.w}-${dr.mm}`, description: `Bottom strip ${dr.mm} high under the wall panel (sunk floor)`, group: "wall", w: p.w, h: dr.mm, custom: true }, 1);
+      if (x.l0 && f.drop!.from <= 0) icDrop.set(dr.mm, (icDrop.get(dr.mm) ?? 0) + 0.5);
+      if (x.l1 && f.drop!.to >= f.length - 1) icDrop.set(dr.mm, (icDrop.get(dr.mm) ?? 0) + 0.5);
+    }
     const panels = fit.panels;
     // lift cores / shear walls drawn on column layers, cast first with the columns: column set to the first pour,
     // the rest formed with the slab
@@ -235,12 +246,12 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
         if (rest >= 50) add(`col:CT-${w}-${rest}`, { code: `CT-${w}-${rest}`, description: `Column top above the first pour (${rest} mm, cast with the slab)`, group: "wall-top", w, h: rest, custom: !sysStd }, 1);
       }
       if (leftC > 0) add(`col:CF-${leftC}-${first}`, { code: `CF-${leftC}-${first}`, description: "Column filler (custom width)", group: "column", w: leftC, h: first, custom: true }, 1);
-      layouts.push({ code: f.code, length: Math.round(x.len), height: Math.round(FH), panels, filler: leftC, top: rest, geo: x.geo, geo3: f.geo3, set: f.set, odd: plan.odd, ties: plan.ties, opposed: plan.opposed, ...common });
+      layouts.push({ code: f.code, length: Math.round(x.len), height: Math.round(FH), panels, filler: leftC, top: rest, geo: x.geo, geo3: f.geo3, set: f.set, odd: plan.odd, ties: plan.ties, opposed: plan.opposed, opp, ...(dr ? { drop: dr } : {}), ...common });
       continue;
     }
     const left = fit.left < tol ? 0 : Math.round(fit.left / 5) * 5;   // small gaps are taken up in the joints
     const top = Math.max(0, Math.round(FH - o.stdHeight));
-    layouts.push({ code: f.code, length: Math.round(x.len), height: Math.round(FH), panels, filler: left, top, geo: x.geo, geo3: f.geo3, set: f.set, odd: plan.odd, ties: plan.ties, opposed: plan.opposed, ...common });
+    layouts.push({ code: f.code, length: Math.round(x.len), height: Math.round(FH), panels, filler: left, top, geo: x.geo, geo3: f.geo3, set: f.set, odd: plan.odd, ties: plan.ties, opposed: plan.opposed, opp, ...(dr ? { drop: dr } : {}), ...common });
     // ACOFORM RK panels: a wall a little taller than the standard panel (25 … 175 mm, 25 steps) gets one W(RK) panel
     // (WRA 25, WRB 50 … WRG 175) instead of a standard panel + a wall-top piece
     const rk = !sysStd && top > 0 && top <= 175 && top % 25 === 0 ? `WR${"ABCDEFG"[top / 25 - 1]}` : null;
@@ -258,6 +269,7 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
     }
     if (FH < o.stdHeight - 1) warnings.push(`Face ${f.code} is only ${Math.round(FH)} mm tall — standard panels need cutting.`);
   }
+  for (const [mm, q] of icDrop) { const n = Math.ceil(q); add(`ICB-${mm}`, { code: `ICB-${icA}x${icB}-${mm}`, description: `Internal corner (IC) bottom piece ${icA} × ${icB} × ${mm} (sunk floor)`, group: "corner", w: icA + icB, h: mm, custom: true }, n); }
   if (cornerClash) warnings.push(`${cornerClash} short wall return${cornerClash > 1 ? "s are" : " is"} narrower than the internal corner pieces at both ends — a corner made to size is needed there.`);
 
   // ---- door / window reveals (sides, head soffit, window sill bottom)
@@ -518,7 +530,7 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
     if (PK && PK.beamBulkheads > 0 && b.bottom && bw > 0 && side > 0) add(`SB-${bw}-${side}`, { code: `SB-${bw}-${side}`, description: `Beam soffit bulkhead (SB) ${bw} × ${side} — closes the beam end`, group: "beam", w: bw, h: side, custom: true }, PK.beamBulkheads);
     const props = b.bottom && bw > 0 ? Math.ceil(b.length / 1200) + 1 : 0;
     beamProps += props;
-    beamLayouts.push({ code: b.code, length: Math.round(b.length), b: bw, d: Math.round(b.d), side, sides: b.sides, bottom: b.bottom && bw > 0, pieces, props, cap: capped ? drop - side : 0 });
+    beamLayouts.push({ code: b.code, length: Math.round(b.length), b: bw, d: Math.round(b.d), side, sides: b.sides, bottom: b.bottom && bw > 0, pieces, props, cap: capped ? drop - side : 0, inner: b.inner, outer: b.outer });
     const size = bw > 0 ? `${bw}×${Math.round(b.d)}` : `D ${Math.round(b.d)}`;
     const key = `${b.code}|${size}|${b.sides}|${b.bottom}`;
     const g = beamAgg.get(key) ?? { code: b.code, size, n: 0, len: 0, area: 0, pieces: new Map<number, number>(), sides: b.sides, bottom: b.bottom && bw > 0, props: 0 };
@@ -671,13 +683,16 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
   }
 
   // ---- drop (suspended) formwork round sunk slabs: edge plates of the drop depth in 1200 lengths, hung on square tubes
-  let dropTube = 0;
+  let dropTube = 0, noDepth = 0;
   for (const sk of o.sunk ?? []) {
-    if (!(sk.depth >= 25 && sk.perimeter > 0)) continue;
+    if (!(sk.depth >= 25)) { noDepth++; continue; }
+    if (!(sk.perimeter > 0)) continue;
     const n = Math.ceil((sk.perimeter * 1000) / 1200);
     add(`SK-${sk.depth}-1200`, { code: `SK-${sk.depth}-1200`, description: `Drop form plate ${sk.depth} high (sunk slab edge)`, group: "drop", w: sk.depth, h: 1200, custom: false }, n);
     dropTube += sk.perimeter;
   }
+
+  if (noDepth) warnings.push(`${noDepth} sunk area${noDepth > 1 ? "s are" : " is"} drawn but the drop is not written on the drawing — enter the drop (mm) under "Sunk rooms" on this page, otherwise no edge form and no bottom strips are listed for ${noDepth > 1 ? "them" : "it"}.`);
 
   // ======== accessories (elaborated) — every line says how it was counted ========
   const accW = (re: RegExp, d: number) => { const p = item("accessory", re); return { code: p?.panel_code, kg: p ? Number(p.weight_kg) : d }; };
