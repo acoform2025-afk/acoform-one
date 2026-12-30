@@ -225,3 +225,10 @@ returns and repairs.
 - New layer role `upstand` (upstand / planter / kerb): outline length × height (from the layer name, else `upstandMm`) → take-off item U + BOM group "upstand" (UP-h-L).
 - `columnSetPct` (company rule) and per-plan `takeoff.ruleOverrides.columnSetPct` (Panel layout page: "Column sets bought … %") scale the column-set rows.
 - Royce One plan: tie-rod, no separate shapes, UPSTAND layer = upstand, column sets 64 %. Check file: Alu. Formwork/"Royce One - app check vs real files.xlsx" — app 3,573 vs real 3,509 m² (+1.8 %). Open: beam sides +21 %, IC −25 %, column tops above 1st pour (283 m²) not found in the real files, planters not on R5.
+
+## TMENS (SpeedPlan) rules — stage 1 (30-12-2026, branch tmens-stage-1 → test)
+- Study: Claude Doc "TMENS vs ACOFORM ONE – what to build next". Self-check: `npx tsx tests/layout.test.ts`.
+- `cornersOff` (Settings → Panel layout rules, on): internal-corner legs come off the wall length (`Face.ic0 / ic1` from `panel-input`), `soffitCornerLeg` off the wall / column height, `beamCapLeg` (else `soffitCornerLeg`) off the beam sides; corner pieces then count both legs. ACOFORM preset has `soffitCornerLeg` 0 = NOT SET (warning on the panel page) until ACOFORM gives the size. Royce One's shallow beams (B100 strip + SCU 125) confirm the rule.
+- Internal and external corners are separate lines for the ACOFORM catalogue too (IC-100, EC-65). Soffit corners only where a slab meets the wall (`Face.noDeck`: outside, ducts, shafts).
+- `mirrorFaces` (on): `lib/design-engine/wall-faces.ts` pairs the two faces of a wall (shorter laid first, repeated on the other); made-to-size pieces inside a face are `FaceLayout.odd` (indexes into `panels`). Ties = panel joints, once per wall, same list in BOM and 3D (`FaceLayout.ties`).
+- `FaceLayout.length / geo` = net of the corners; `full / geoFull` = whole face. `height + sc` = clear height. Panel page has a "Height check" table (`height-makeup.ts`); design check reports heights that do not add up.

@@ -14,10 +14,12 @@ import type { Pt } from "@/lib/floor-plans/calc";
 import { fabSpec } from "./fabrication";
 import type { LayoutRules } from "./layout-rules";
 import { minOf, maxOf } from "@/lib/util/minmax";
+import { planFaces } from "./wall-faces";
 
 export type CatPanel = { id: string; panel_code: string; panel_category: string; width_mm: number; height_mm: number; weight_kg: number; area_sqm: number };
 export type FaceGeo = { a: Pt; b: Pt; off: number };                                    // plan px; off = sideways offset (px)
-export type Face = { code: string; length: number; height: number; geo?: FaceGeo; geo3?: FaceGeo & { z0: number }; part?: "above" | "below"; set?: "column"; outer?: boolean };   // outer: the open (formwork) side faces outside the building   // geo3: where a piece over / under an opening sits (3D only; z0 mm above the floor)   // part: short piece over a door/window or below a window sill
+export type Face = { code: string; length: number; height: number; geo?: FaceGeo; geo3?: FaceGeo & { z0: number }; part?: "above" | "below"; set?: "column"; outer?: boolean; noDeck?: boolean; ic0?: boolean; ic1?: boolean; n?: Pt };   // ic0 / ic1: an internal corner at its start / end · n: the way the open side looks · noDeck: no slab meets its top
+// outer: the open (formwork) side faces outside the building   // geo3: where a piece over / under an opening sits (3D only; z0 mm above the floor)   // part: short piece over a door/window or below a window sill
 export type OpeningCut = { kind: "door" | "window"; w: number; h: number; t: number };                        // mm, one per opening (for reveals)                 // mm
 export type DeckPoly = { code: string; pts: Pt[]; holes: Pt[][] };                     // metres
 export type BeamRun = { code: string; length: number; b: number; d: number; sides: 1 | 2; bottom: boolean; inner?: number; outer?: number; lintel?: number }; // mm; inner / outer = side-face lengths with / without slab beyond (outer faces are full depth), lintel = length formed by the wall's top panels
@@ -27,14 +29,14 @@ export type ElementRow = { kind: "column" | "beam" | "deck"; code: string; size:
 export type StairGeo = { code: string; label: string; width: number; risers: number; riser: number; tread: number; waist: number; openSides: number; landingM2: number; flights: number; sets: number; assumed: boolean };
 export type Fit = { panels: number[]; filler: number };
 export type ColumnLayout = { code: string; w: number; d: number; h: number; qty: number; round: boolean; faceW: Fit; faceD: Fit; top: number; clamps: number };
-export type BeamLayout = { code: string; length: number; b: number; d: number; side: number; sides: number; bottom: boolean; pieces: number[]; props: number };
+export type BeamLayout = { code: string; length: number; b: number; d: number; side: number; sides: number; bottom: boolean; pieces: number[]; props: number; cap?: number };   // cap: soffit-corner leg over the side panels
 export type StairRow = { k: "D" | "CPP"; w: number };          // a row of the stair soffit along the slope (mm)
 export type StairPart = { code: string; desc: string; size: string; qty: number };   // per staircase (all its flights)
 export type StairLayout = StairGeo & { slope: number; angle: number; across: Fit; along: number[]; cheekH: number; landing: { l: number; w: number; across: Fit; along: number[] } | null; props: number; closed?: boolean; style?: "india" | "china"; rows?: StairRow[]; parts?: StairPart[] };
-export type PanelOptions = { faceEdits?: Record<string, number[]>; extCorners?: number; upstands?: { h: number; length: number; label: string }[]; sunk?: { depth: number; perimeter: number; area: number }[]; rules?: LayoutRules; zoneDeck?: { panels: { code: string; w: number; L: number; custom: boolean }[]; specialArea: number; area: number; zones: number }; stairs?: StairGeo[]; stairSets?: { code: string; label: string; area: number }[]; tieH?: number; tieV?: number; columns?: ColumnRun[]; stdHeight: number; kgPerM2: number; propSpacing: number; deckLen: number; soffitArea: number; slabMm: number; endMax?: number; tolerance?: number; openings?: OpeningCut[] };
+export type PanelOptions = { faceEdits?: Record<string, number[]>; extCorners?: number; upstands?: { h: number; length: number; label: string }[]; sunk?: { depth: number; perimeter: number; area: number }[]; rules?: LayoutRules; zoneDeck?: { panels: { code: string; w: number; L: number; custom: boolean }[]; specialArea: number; area: number; zones: number }; stairs?: StairGeo[]; stairSets?: { code: string; label: string; area: number }[]; tieH?: number; tieV?: number; columns?: ColumnRun[]; clearH?: number; stdHeight: number; kgPerM2: number; propSpacing: number; deckLen: number; soffitArea: number; slabMm: number; endMax?: number; tolerance?: number; openings?: OpeningCut[] };
 
 export type BomRow = { code: string; description: string; group: "wall" | "wall-top" | "column" | "end" | "corner" | "deck" | "beam" | "upstand" | "stair" | "drop" | "filler" | "accessory"; w: number; h: number; qty: number; area: number; weight: number; custom: boolean; unit?: string; sub?: string; basis?: string };
-export type FaceLayout = { code: string; length: number; height: number; panels: number[]; filler: number; top: number; geo?: FaceGeo; geo3?: FaceGeo & { z0: number }; set?: "column"; end?: boolean };   // end: a wall end closed by a stop-end panel (filler = its width)
+export type FaceLayout = { code: string; length: number; height: number; panels: number[]; filler: number; top: number; geo?: FaceGeo; geo3?: FaceGeo & { z0: number }; set?: "column"; end?: boolean; odd?: number[]; ties?: number[]; opposed?: boolean; full?: number; geoFull?: FaceGeo; ic?: [number, number]; sc?: number; noDeck?: boolean };   // odd: which of the panels are made to size · ties: tie positions along the face (mm) · full / geoFull: the whole wall face, before the corner legs (ic) are taken off · sc: soffit-corner leg above the panels · end: a wall end closed by a stop-end panel (filler = its width)
 export type PanelResult = {
   bom: BomRow[]; faces: FaceLayout[]; elements: ElementRow[]; columns: ColumnLayout[]; beams: BeamLayout[]; stairs: StairLayout[];
   summary: { specials: { types: number; pcs: number; area: number }; panelArea: number; weight: number; accessoryWeight: number; standardPct: number; faceCount: number; faceLength: number; deckFillArea: number; props: number; kgPerM2: number; warnings: string[] };
@@ -124,7 +126,7 @@ export type WallMark = { code: string; face: FaceLayout; count: number; faces: s
 export function wallMarks(faces: FaceLayout[]): WallMark[] {
   const m = new Map<string, WallMark>();
   for (const f of faces) {
-    const key = `${f.panels.join(",")}|${f.filler}|${f.top}|${f.height}`;
+    const key = `${f.panels.join(",")}|${(f.odd ?? []).join(",")}|${f.filler}|${f.top}|${f.height}`;
     const t = m.get(key);
     if (t) { t.count++; t.faces.push(f.code); } else m.set(key, { code: "", face: f, count: 1, faces: [f.code] });
   }
@@ -171,7 +173,27 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
   const strip = R?.fullHeight ? R.bottomStrip : 0;
   let ends = 0;
   const r5 = (v: number) => Math.round(v / 5) * 5;
-  for (const f of faces) {
+  // corner pieces first: the internal-corner legs come off the face length, the soffit-corner leg off its height
+  const off = !!R?.cornersOff;
+  const icCat = widest("internal_corner"), icA = sysStd ? R!.internalCorner : icCat?.width_mm ?? 0, icB = sysStd ? R!.internalCornerLeg || icA : icA;
+  const scLeg = off && o.soffitArea > 0 ? R!.soffitCornerLeg : 0;
+  let hiddenLen = 0, scLen = 0;                 // faces formed by the corner pieces alone (m of soffit corner still runs there); soffit-corner run
+  const net = faces.map((f, i) => {
+    if (f.part || f.length < 60) return null;
+    // the two legs of an unequal corner: one on each of the two faces that meet there (the long leg on every second corner side)
+    const l0 = off && f.ic0 ? icA : 0, l1 = off && f.ic1 ? icB : 0;
+    const len = f.length - l0 - l1;
+    const sc = scLeg && !f.noDeck && (o.clearH == null || Math.abs(f.height - o.clearH) <= 30) ? scLeg : 0;
+    const cut = (g: FaceGeo | undefined): FaceGeo | undefined => { if (!g || !(l0 || l1) || !(f.length > 0)) return g; const at = (m: number): Pt => [g.a[0] + ((g.b[0] - g.a[0]) * m) / f.length, g.a[1] + ((g.b[1] - g.a[1]) * m) / f.length]; return { a: at(l0), b: at(f.length - l1), off: g.off }; };
+    return { i, len, l0, l1, sc, H: f.height - sc, geo: len > 0 ? cut(f.geo) : f.geo, isEnd: f.length <= endMax && !(l0 || l1) };
+  });
+  const plans = planFaces(faces.map((f, i) => {
+    const x = net[i]; const base = { length: x?.len ?? 0, widths: f.outer && wallOut ? wallOut : wallW };
+    return !x || x.isEnd || x.len < tol ? { ...base, skip: true } : { ...base, geo: x.geo, n: f.n, hand: o.faceEdits?.[f.code] };
+  }), (run, ws) => fillRun(run, ws, R?.minFiller ?? 0, !!PK), { mirror: !!R?.mirrorFaces, tol, tieMax: sysStd ? R!.tieH : o.tieH && o.tieH > 0 ? o.tieH : 800 });
+  if (off && !R!.soffitCornerLeg && o.soffitArea > 0) warnings.push("Soffit corner: its leg down the wall is not set (Settings → Panel layout rules), so wall tops and beam sides are listed to the full height under the slab. Enter the leg to have it taken off.");
+  let cornerClash = 0;
+  for (const [fi, f] of faces.entries()) {
     if (f.length < 60) continue;
     if (f.part) {                        // piece over a door/window (lintel) or below a window sill
       const w = r5(f.length), h = r5(f.height);
@@ -180,40 +202,51 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
       add(code, { code, description: f.part === "above" ? "Panel over opening (lintel / head)" : "Panel below window sill", group: "filler", w, h, custom: true }, 1);
       continue;
     }
-    if (f.length <= endMax) {           // wall end / return: closed with a stop-end, not wall panels
+    const x = net[fi]!, FH = x.H;
+    const common = { full: Math.round(f.length), geoFull: f.geo, ic: [x.l0, x.l1] as [number, number], sc: x.sc, ...(f.noDeck && off ? { noDeck: true } : {}) };
+    if (x.isEnd) {           // wall end / return: closed with a stop-end, not wall panels
       ends++;
       const w = Math.round(f.length / 5) * 5;
-      add(`SE-${w}-${Math.round(f.height)}`, { code: `SE-${w}-${Math.round(f.height)}`, description: "Wall end closure (stop-end)", group: "end", w, h: Math.round(f.height), custom: true }, 1);
+      if (!f.noDeck) scLen += f.length;
+      add(`SE-${w}-${Math.round(FH)}`, { code: `SE-${w}-${Math.round(FH)}`, description: "Wall end closure (stop-end)", group: "end", w, h: Math.round(FH), custom: true }, 1);
       // the stop-end is a panel across the wall end (full height): placed like a filler so the model and the drawings show it
-      layouts.push({ code: f.code, length: Math.round(f.length), height: Math.round(f.height), panels: [], filler: w, top: 0, geo: f.geo, geo3: f.geo3, set: f.set, end: true });
+      layouts.push({ code: f.code, length: Math.round(f.length), height: Math.round(FH), panels: [], filler: w, top: 0, geo: f.geo, geo3: f.geo3, set: f.set, end: true, ...common });
       continue;
     }
-    const hand = o.faceEdits?.[f.code];                 // a face laid out by hand replaces the automatic fit
-    const fit = hand?.length ? { panels: hand, left: Math.max(0, Math.round(f.length - hand.reduce((a, w) => a + w, 0))) } : wallW.length ? fillRun(f.length, f.outer && wallOut ? wallOut : wallW, R?.minFiller ?? 0, !!PK) : { panels: [], left: Math.round(f.length) };
+    if (!f.noDeck) scLen += f.length;
+    if (x.len < tol) {                   // a short return formed by its corner pieces alone
+      if (x.len < -5) cornerClash++;
+      hiddenLen += f.length;
+      continue;
+    }
+    const plan = plans[fi], fit = { panels: plan.panels, left: plan.left };
+    const isOdd = (k: number) => plan.odd.includes(k);
     const panels = fit.panels;
     // lift cores / shear walls drawn on column layers, cast first with the columns: column set to the first pour,
     // the rest formed with the slab
-    if (f.set === "column" && R?.columnsSeparate && R.coresWithColumns && R.columnFirstCast > 0 && f.height > R.columnFirstCast) {
-      const first = R.columnFirstCast, rest = Math.round(f.height - first);
+    if (f.set === "column" && R?.columnsSeparate && R.coresWithColumns && R.columnFirstCast > 0 && FH > R.columnFirstCast) {
+      const first = R.columnFirstCast, rest = Math.round(FH - first);
       const leftC = fit.left < tol ? 0 : Math.round(fit.left / 5) * 5;
-      for (const w of panels) {
+      for (const [k, w] of panels.entries()) {
+        if (isOdd(k)) { add(`col:CF-${w}-${first}`, { code: `CF-${w}-${first}`, description: "Column filler (custom width)", group: "column", w, h: first, custom: true }, 1); continue; }
         const p = wallPanel(w);
         add(`col:${p.panel_code}`, { code: p.panel_code, description: `Column panel (column set, first pour ${first})`, group: "column", w, h: o.stdHeight, custom: false }, 1, Number(p.weight_kg));
         if (first > o.stdHeight) add(`col:WT-${w}-${first - o.stdHeight}`, { code: `WT-${w}-${first - o.stdHeight}`, description: "Column top panel (custom height)", group: "column", w, h: first - o.stdHeight, custom: !sysStd }, 1);
         if (rest >= 50) add(`col:CT-${w}-${rest}`, { code: `CT-${w}-${rest}`, description: `Column top above the first pour (${rest} mm, cast with the slab)`, group: "wall-top", w, h: rest, custom: !sysStd }, 1);
       }
       if (leftC > 0) add(`col:CF-${leftC}-${first}`, { code: `CF-${leftC}-${first}`, description: "Column filler (custom width)", group: "column", w: leftC, h: first, custom: true }, 1);
-      layouts.push({ code: f.code, length: Math.round(f.length), height: Math.round(f.height), panels, filler: leftC, top: rest, geo: f.geo, geo3: f.geo3, set: f.set });
+      layouts.push({ code: f.code, length: Math.round(x.len), height: Math.round(FH), panels, filler: leftC, top: rest, geo: x.geo, geo3: f.geo3, set: f.set, odd: plan.odd, ties: plan.ties, opposed: plan.opposed, ...common });
       continue;
     }
     const left = fit.left < tol ? 0 : Math.round(fit.left / 5) * 5;   // small gaps are taken up in the joints
-    const top = Math.max(0, Math.round(f.height - o.stdHeight));
-    layouts.push({ code: f.code, length: Math.round(f.length), height: Math.round(f.height), panels, filler: left, top, geo: f.geo, geo3: f.geo3, set: f.set });
+    const top = Math.max(0, Math.round(FH - o.stdHeight));
+    layouts.push({ code: f.code, length: Math.round(x.len), height: Math.round(FH), panels, filler: left, top, geo: x.geo, geo3: f.geo3, set: f.set, odd: plan.odd, ties: plan.ties, opposed: plan.opposed, ...common });
     // ACOFORM RK panels: a wall a little taller than the standard panel (25 … 175 mm, 25 steps) gets one W(RK) panel
     // (WRA 25, WRB 50 … WRG 175) instead of a standard panel + a wall-top piece
     const rk = !sysStd && top > 0 && top <= 175 && top % 25 === 0 ? `WR${"ABCDEFG"[top / 25 - 1]}` : null;
     const isStrip = strip > 0 && top > 0 && top <= strip + 10;   // full-height system: the rest is the bottom strip
-    for (const w of panels) {
+    for (const [k, w] of panels.entries()) {
+      if (isOdd(k)) { add(`WF-${w}-${Math.round(FH)}`, { code: `WF-${w}-${Math.round(FH)}`, description: "Wall filler (custom width)", group: "filler", w, h: Math.round(FH), custom: true }, 1); continue; }
       const p = wallPanel(w);
       if (rk) { add(`${rk}-${w}`, { code: `${rk}-${w}`, description: `Wall panel ${o.stdHeight + top} (${o.stdHeight} W + rocker RK ${top}, ${rk})`, group: "wall", w, h: o.stdHeight + top, custom: false }, 1, Number(wallCat.find((x) => x.panel_code === `${rk}-${w}`)?.weight_kg) || fabSpec(`${rk}-${w}`, "", w, o.stdHeight + top, 1).kgEach); continue; }
       add(p.panel_code, { code: p.panel_code, description: R?.fullHeight ? "Wall panel (full height)" : "Wall panel", group: "wall", w, h: o.stdHeight, custom: false }, 1, Number(p.weight_kg));
@@ -221,10 +254,11 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
       else if (top > 0) add(`WT-${w}-${top}`, { code: `WT-${w}-${top}`, description: "Wall top panel (custom height)", group: "wall-top", w, h: top, custom: !sysStd }, 1);
     }
     if (left > 0) {
-      add(`WF-${left}-${Math.round(f.height)}`, { code: `WF-${left}-${Math.round(f.height)}`, description: "Wall filler (custom width)", group: "filler", w: left, h: Math.round(f.height), custom: true }, 1);
+      add(`WF-${left}-${Math.round(FH)}`, { code: `WF-${left}-${Math.round(FH)}`, description: "Wall filler (custom width)", group: "filler", w: left, h: Math.round(FH), custom: true }, 1);
     }
-    if (f.height < o.stdHeight - 1) warnings.push(`Face ${f.code} is only ${Math.round(f.height)} mm tall — standard panels need cutting.`);
+    if (FH < o.stdHeight - 1) warnings.push(`Face ${f.code} is only ${Math.round(FH)} mm tall — standard panels need cutting.`);
   }
+  if (cornerClash) warnings.push(`${cornerClash} short wall return${cornerClash > 1 ? "s are" : " is"} narrower than the internal corner pieces at both ends — a corner made to size is needed there.`);
 
   // ---- door / window reveals (sides, head soffit, window sill bottom)
   for (const op of o.openings ?? []) {
@@ -242,7 +276,7 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
   const ecCat = cat("external_corner")[0];
   for (const c of o.columns ?? []) {
     const q = Math.max(0, Math.round(c.qty)); if (!q) continue;
-    const H = Math.round(c.h);
+    const H = Math.round(c.h) - (scLeg && (o.clearH == null || Math.abs(c.h - o.clearH) <= 30) ? scLeg : 0);   // the soffit corner forms the last strip under the slab
     const area = ((c.perimeter * c.h) / 1e6) * q;
     if (c.round) {
       const dia = r5(Math.max(c.w, c.d));
@@ -279,7 +313,7 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
 
   // ---- corners
   const ic = widest("internal_corner"), ec = widest("external_corner");
-  const legs = (a: number, b: number) => (R?.bothLegs ? a + b : a);    // corner area on both legs (Indian BOM practice) or one leg
+  const legs = (a: number, b: number) => (R?.bothLegs || off ? a + b : a);    // corner area on both legs (Indian BOM practice) or one leg
   // wall taller than the standard panel: every corner needs a top piece to the same height, or the corner stays open above it
   const topCount = new Map<number, number>();
   for (const l of layouts) if (!l.end && l.top > 0 && !l.set) topCount.set(l.top, (topCount.get(l.top) ?? 0) + 1);
@@ -287,11 +321,21 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
   const topPiece = !R?.fullHeight && cornerTop > 0;
   if (sysStd && (corners > 0 || (o.extCorners ?? 0) > 0)) {
     const ia = R!.internalCorner, ib = R!.internalCornerLeg || ia, ea = Math.round(R!.externalCorner * 10) / 10;
-    if (corners > 0) add("CORNER", { code: `IC-${ia}x${ib}-${o.stdHeight}`, description: `Internal corner (IC) ${ia} × ${ib}${R!.bothLegs ? " (area on both legs)" : ""}`, group: "corner", w: legs(ia, ib), h: o.stdHeight, custom: false }, corners);
-    if ((o.extCorners ?? 0) > 0 && R!.wallEcAngles) add("ECW", { code: `EC-${ea}x${ea}-${o.stdHeight}`, description: `External corner (EC) ${ea} × ${ea} (outside corners of walls)${R!.bothLegs ? " (area on both legs)" : ""}`, group: "corner", w: legs(ea, ea), h: o.stdHeight, custom: false }, o.extCorners!);
+    if (corners > 0) add("CORNER", { code: `IC-${ia}x${ib}-${o.stdHeight}`, description: `Internal corner (IC) ${ia} × ${ib}${R!.bothLegs || off ? " (area on both legs)" : ""}`, group: "corner", w: legs(ia, ib), h: o.stdHeight, custom: false }, corners);
+    if ((o.extCorners ?? 0) > 0 && R!.wallEcAngles) add("ECW", { code: `EC-${ea}x${ea}-${o.stdHeight}`, description: `External corner (EC) ${ea} × ${ea} (outside corners of walls)${R!.bothLegs || off ? " (area on both legs)" : ""}`, group: "corner", w: legs(ea, ea), h: o.stdHeight, custom: false }, o.extCorners!);
     if (topPiece) {
       if (corners > 0) add("CORNERT", { code: `ICT-${ia}x${ib}-${cornerTop}`, description: `Internal corner (IC) top piece ${ia} × ${ib} × ${cornerTop} (on the standard corner, up to the wall height)`, group: "corner", w: legs(ia, ib), h: cornerTop, custom: true }, corners);
       if ((o.extCorners ?? 0) > 0 && R!.wallEcAngles) add("ECWT", { code: `ECT-${ea}x${ea}-${cornerTop}`, description: `External corner (EC) top piece ${ea} × ${ea} × ${cornerTop}`, group: "corner", w: legs(ea, ea), h: cornerTop, custom: true }, o.extCorners!);
+    }
+  } else if (off && (corners > 0 || (o.extCorners ?? 0) > 0)) {
+    // ACOFORM catalogue pieces: IC on the room corners (both legs form concrete), EC on the outside corners of the walls
+    const il = ic?.width_mm ?? 100, el = ec?.width_mm ?? 65, xc = R?.wallEcAngles ? o.extCorners ?? 0 : 0;
+    if (corners > 0) add("CORNER", { code: ic?.panel_code ?? `IC-${il}-${o.stdHeight}`, description: `Internal corner (IC) ${il} × ${il} (area on both legs)`, group: "corner", w: 2 * il, h: o.stdHeight, custom: !ic }, corners, ic ? Number(ic.weight_kg) : undefined);
+    if (xc > 0) add("ECW", { code: ec?.panel_code ?? `EC-${el}-${o.stdHeight}`, description: `External corner (EC) ${el} × ${el} (outside corners of walls, area on both legs)`, group: "corner", w: 2 * el, h: o.stdHeight, custom: !ec }, xc, ec ? Number(ec.weight_kg) : undefined);
+    if (topPiece) {
+      const kg = (c: CatPanel | undefined) => (c && c.height_mm > 0 ? (Number(c.weight_kg) * cornerTop) / c.height_mm : undefined);
+      if (corners > 0) add("CORNERT", { code: `ICT-${il}-${cornerTop}`, description: `Internal corner (IC) top piece ${il} × ${il} × ${cornerTop} (on the standard corner, up to the wall panel height)`, group: "corner", w: 2 * il, h: cornerTop, custom: true }, corners, kg(ic));
+      if (xc > 0) add("ECWT", { code: `ECT-${el}-${cornerTop}`, description: `External corner (EC) top piece ${el} × ${el} × ${cornerTop}`, group: "corner", w: 2 * el, h: cornerTop, custom: true }, xc, kg(ec));
     }
   } else if (corners > 0) {
     const c = ic ?? ec;
@@ -370,24 +414,26 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
     const pr = item("accessory", /^PROP/);
     byCode.set("PROP", { code: pr?.panel_code ?? "PROP", description: "Adjustable steel prop — deck prop (DP)", group: "accessory", w: 0, h: 0, qty: props, area: 0, weight: props * (pr ? Number(pr.weight_kg) : 14), custom: false, unit: "nos" });
   }
-  const faceLen = layouts.reduce((s, f) => s + f.length, 0);
+  const faceLen = layouts.reduce((s, f) => s + (f.full ?? f.length), 0) + hiddenLen;
+  const topLen = off ? scLen : faceLen;          // wall tops the slab sits on (not outside faces, ducts and lift shafts)
   // the deck meets the top of every wall face, every inner beam side and every column face: a soffit corner runs along each
   const beamScLen = beams.reduce((s, b) => s + (b.inner != null ? b.inner : b.bottom && b.b > 0 ? b.length * b.sides : 0), 0);
   const colScLen = (o.columns ?? []).reduce((s, c) => s + c.perimeter * c.qty, 0);
-  if (faceLen + beamScLen + colScLen > 0 && deckArea > 0) {
+  if (topLen + beamScLen + colScLen > 0 && deckArea > 0) {
     const scp = sysStd ? undefined : item("soffit_corner");
     const L = sysStd ? R!.soffitCornerLen : scp?.height_mm ?? 1200;
-    const w = scp?.width_mm ?? 100;
+    // with the leg down the wall known, both legs of the catalogue piece are counted (the leg is off the panels)
+    const w = (scp?.width_mm ?? 100) + (off && !sysStd ? R!.soffitCornerLeg : 0);
     if (sysStd && (R!.soffitCornerLeg > 0 || R!.beamCapLeg > 0)) {
       // soffit corner w × leg along wall tops and column faces; beam cap w × deeper leg along beam sides (own line)
       const sl = R!.soffitCornerLeg || 100, bl = R!.beamCapLeg || sl, ww = R!.soffitCornerW || 100;
-      const nW = (faceLen > 50 ? Math.ceil(faceLen / L) : 0) + (colScLen > 50 ? Math.ceil(colScLen / L) : 0);
-      const where = [faceLen > 50 ? `wall tops ${(faceLen / 1000).toFixed(1)} m` : "", colScLen > 50 ? `column faces ${(colScLen / 1000).toFixed(1)} m` : ""].filter(Boolean).join(", ");
-      if (nW) add("SC", { code: `SC-${ww}x${sl}-${L}`, description: `Soffit length (SL) ${ww} × ${sl} (${where})${R!.bothLegs ? " — area on both legs" : ""}`, group: "corner", w: legs(ww, sl), h: L, custom: false }, nW);
-      if (beamScLen > 50) add("SCB", { code: `SCB-${ww}x${bl}-${L}`, description: `Beam cap (soffit corner on beam sides) ${ww} × ${bl} (${(beamScLen / 1000).toFixed(1)} m)${R!.bothLegs ? " — area on both legs" : ""}`, group: "corner", w: legs(ww, bl), h: L, custom: false }, Math.ceil(beamScLen / L));
+      const nW = (topLen > 50 ? Math.ceil(topLen / L) : 0) + (colScLen > 50 ? Math.ceil(colScLen / L) : 0);
+      const where = [topLen > 50 ? `wall tops ${(topLen / 1000).toFixed(1)} m` : "", colScLen > 50 ? `column faces ${(colScLen / 1000).toFixed(1)} m` : ""].filter(Boolean).join(", ");
+      if (nW) add("SC", { code: `SC-${ww}x${sl}-${L}`, description: `Soffit length (SL) ${ww} × ${sl} (${where})${R!.bothLegs || off ? " — area on both legs" : ""}`, group: "corner", w: legs(ww, sl), h: L, custom: false }, nW);
+      if (beamScLen > 50) add("SCB", { code: `SCB-${ww}x${bl}-${L}`, description: `Beam cap (soffit corner on beam sides) ${ww} × ${bl} (${(beamScLen / 1000).toFixed(1)} m)${R!.bothLegs || off ? " — area on both legs" : ""}`, group: "corner", w: legs(ww, bl), h: L, custom: false }, Math.ceil(beamScLen / L));
     } else {
-    const n = [faceLen, beamScLen, colScLen].reduce((s2, len) => s2 + (len > 50 ? Math.ceil(len / L) : 0), 0);
-    const where = [faceLen > 50 ? `wall tops ${(faceLen / 1000).toFixed(1)} m` : "", beamScLen > 50 ? `beam sides ${(beamScLen / 1000).toFixed(1)} m` : "", colScLen > 50 ? `column faces ${(colScLen / 1000).toFixed(1)} m` : ""].filter(Boolean).join(", ");
+    const n = [topLen, beamScLen, colScLen].reduce((s2, len) => s2 + (len > 50 ? Math.ceil(len / L) : 0), 0);
+    const where = [topLen > 50 ? `wall tops ${(topLen / 1000).toFixed(1)} m` : "", beamScLen > 50 ? `beam sides ${(beamScLen / 1000).toFixed(1)} m` : "", colScLen > 50 ? `column faces ${(colScLen / 1000).toFixed(1)} m` : ""].filter(Boolean).join(", ");
     if (n) add("SC", { code: scp?.panel_code ?? `SC-${w}-${L}`, description: `Soffit length (SL) (${where})`, group: "corner", w, h: L, custom: !scp }, n, scp ? Number(scp.weight_kg) : undefined);
     }
   }
@@ -433,7 +479,9 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
   const beamLayouts: BeamLayout[] = [];
   const beamAgg = new Map<string, { code: string; size: string; n: number; len: number; area: number; pieces: Map<number, number>; sides: number; bottom: boolean; props: number }>();
   for (const b of beams) {
-    const side = Math.max(0, Math.round(b.d - o.slabMm)), bw = Math.round(b.b);
+    // the soffit corner under the slab forms the top strip of the beam sides that have a slab beside them
+    const drop = Math.max(0, Math.round(b.d - o.slabMm)), capped = off && o.soffitArea > 0 && (b.inner != null || (b.bottom && b.b > 0));
+    const side = capped ? Math.max(0, drop - (R!.beamCapLeg || R!.soffitCornerLeg)) : drop, bw = Math.round(b.b);
     const BL = PK ? PK.beamSideLens : BEAM_LEN;                  // beam side panel lengths, in order of priority
     const fit = fillRun(b.length, BL);
     const bStep = R?.beamLenStep && R.beamLenStep > 5 ? R.beamLenStep : 5;
@@ -464,13 +512,13 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
       const full = Math.round(b.d);
       if ((b.outer ?? 0) > 50) for (const Lp of faceRun(b.outer!)) add(`BSE-${full}-${Lp}`, { code: `BSE-${full}-${Lp}`, description: `Beam outer side panel (slab edge / opening, full depth) ${full} × ${Lp}`, group: "beam", w: full, h: Lp, custom: true }, 1);
       // lintels in a wall line: both faces are the wall's top panels over the opening
-      if (side > 0 && (b.lintel ?? 0) > 50) for (const Lp of faceRun(b.lintel!)) add(`T-${side}-${Lp}`, { code: `T-${side}-${Lp}`, description: `Wall top panel over opening (lintel ${bw} × ${Math.round(b.d)}) ${side} × ${Lp}`, group: "wall-top", w: side, h: Lp, custom: true }, 2);
+      if (drop > 0 && (b.lintel ?? 0) > 50) for (const Lp of faceRun(b.lintel!)) add(`T-${drop}-${Lp}`, { code: `T-${drop}-${Lp}`, description: `Wall top panel over opening (lintel ${bw} × ${Math.round(b.d)}) ${drop} × ${Lp}`, group: "wall-top", w: drop, h: Lp, custom: true }, 2);
     }
     // beam soffit bulkhead (SB): closes the beam bottom at an open beam end so concrete cannot run out (ends against walls are closed by the wall panel)
     if (PK && PK.beamBulkheads > 0 && b.bottom && bw > 0 && side > 0) add(`SB-${bw}-${side}`, { code: `SB-${bw}-${side}`, description: `Beam soffit bulkhead (SB) ${bw} × ${side} — closes the beam end`, group: "beam", w: bw, h: side, custom: true }, PK.beamBulkheads);
     const props = b.bottom && bw > 0 ? Math.ceil(b.length / 1200) + 1 : 0;
     beamProps += props;
-    beamLayouts.push({ code: b.code, length: Math.round(b.length), b: bw, d: Math.round(b.d), side, sides: b.sides, bottom: b.bottom && bw > 0, pieces, props });
+    beamLayouts.push({ code: b.code, length: Math.round(b.length), b: bw, d: Math.round(b.d), side, sides: b.sides, bottom: b.bottom && bw > 0, pieces, props, cap: capped ? drop - side : 0 });
     const size = bw > 0 ? `${bw}×${Math.round(b.d)}` : `D ${Math.round(b.d)}`;
     const key = `${b.code}|${size}|${b.sides}|${b.bottom}`;
     const g = beamAgg.get(key) ?? { code: b.code, size, n: 0, len: 0, area: 0, pieces: new Map<number, number>(), sides: b.sides, bottom: b.bottom && bw > 0, props: 0 };
@@ -662,9 +710,12 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
   // not tied (rows = height ÷ tV rounded down). One tie serves the two faces of a wall → the face count halved.
   // Checked against the Guangzhou Motian package: 2,688 vs their 2,660 flat ties (+1 %).
   const rowsOf = (h: number) => Math.max(1, Math.floor(h / tV));
-  let ties = 0;
-  for (const f of layouts) ties += Math.max(1, Math.ceil(f.length / tH)) * rowsOf(f.height);
-  ties = Math.ceil(ties / 2);
+  // With the faces paired (Settings: same joints on both faces) the ties are counted where they stand: at the panel
+  // joints, once per wall — the same ties the 3D model shows.
+  let ties = 0; const byJoint = off || !!R?.mirrorFaces;
+  if (byJoint) for (const f of layouts) ties += (f.ties?.length ?? 0) * rowsOf(f.height);
+  else { for (const f of layouts) ties += Math.max(1, Math.ceil(f.length / tH)) * rowsOf(f.height); ties = Math.ceil(ties / 2); }
+  const tieBasis = byJoint ? `walls: at the panel joints, once per wall × rows @ ${tV}` : `walls: joints (face ÷ ${tH}) × rows ÷ 2 (one tie holds both faces)`;
   // beams formed on both sides are tied through the beam too
   let beamTies = 0;
   for (const bl of beamLayouts) if (bl.sides === 2 && bl.side > 0) beamTies += Math.max(1, Math.ceil(bl.length / tH)) * Math.max(1, Math.ceil(bl.side / tV));
@@ -673,10 +724,10 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
   const allTies = ties + beamTies + colTies;
   const ft = accW(/^FTIE|^TR/, 0.15);
   if (R?.tie === "flat") {
-    acc("TIE", "Ties", "FLAT-TIE", `Flat tie, one-use (@ ${tH} h × ${tV} v mm)`, Math.ceil(allTies * loss), 0.12, `walls: joints (face ÷ ${tH}) × rows ÷ 2 (one tie holds both faces) = ${ties}${beamTies ? ` · beams ${beamTies}` : ""}${colTies ? ` · columns wider than 600: ${colTies}` : ""} + ${Math.round((loss - 1) * 100)}% loss · consumable, order by wall thickness`);
+    acc("TIE", "Ties", "FLAT-TIE", `Flat tie, one-use (@ ${tH} h × ${tV} v mm)`, Math.ceil(allTies * loss), 0.12, `${tieBasis} = ${ties}${beamTies ? ` · beams ${beamTies}` : ""}${colTies ? ` · columns wider than 600: ${colTies}` : ""} + ${Math.round((loss - 1) * 100)}% loss · consumable, order by wall thickness`);
     acc("FTW", "Ties", "FT-WEDGE", "Flat-tie wedge pin", 2 * allTies, 0.05, "two per flat tie (re-used)");
   } else {
-    acc("TIE", "Ties", ft.code ?? "TIE", `Tie rod (@ ${tH} h × ${tV} v mm)`, allTies, ft.kg, `walls: joints (face ÷ ${tH}) × rows ÷ 2 (one tie holds both faces) = ${ties}${beamTies ? ` · beams ${beamTies}` : ""}${colTies ? ` · columns wider than 600: ${colTies}` : ""}`);
+    acc("TIE", "Ties", ft.code ?? "TIE", `Tie rod (@ ${tH} h × ${tV} v mm)`, allTies, ft.kg, `${tieBasis} = ${ties}${beamTies ? ` · beams ${beamTies}` : ""}${colTies ? ` · columns wider than 600: ${colTies}` : ""}`);
     acc("SLEEVE", "Ties", accW(/^SLV|^PVC/, 0.02).code ?? "PVC-SL", "PVC sleeve for tie (lost each pour)", Math.ceil(allTies * loss), accW(/^SLV|^PVC/, 0.02).kg, `one per tie + ${Math.round((loss - 1) * 100)}% loss · consumable`);
     acc("CONE", "Ties", accW(/^CONE/, 0.03).code ?? "CONE", "Tie cone", 2 * allTies, accW(/^CONE/, 0.03).kg, "two per tie");
     acc("WNUT", "Ties", accW(/^WN|^NUT/, 0.35).code ?? "WNUT", "Wing nut with plate washer", 2 * allTies, accW(/^WN|^NUT/, 0.35).kg, "two per tie rod");

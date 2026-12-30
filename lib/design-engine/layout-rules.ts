@@ -40,6 +40,8 @@ export type LayoutRules = {
   soffitCornerW: number;         // soffit-corner width on the deck side, mm (the deck starts inside it; 0 = deck to the wall face)
   soffitCornerLeg: number;       // soffit-corner leg down the wall / column face, mm (Cosmos SCU 100 × 125)
   beamCapLeg: number;            // soffit-corner (beam cap) leg down the beam sides, mm (Cosmos SET / SER 175 … 250)
+  cornersOff: boolean;           // corner pieces take their legs off the panels beside them (a wall is not formed twice at its corners and top)
+  mirrorFaces: boolean;          // both faces of a wall get the same panel joints, so the ties go straight through
   bothLegs: boolean;             // corner / soffit-corner area counted on both legs (Indian BOM practice) — else one leg
   kickerCornerLen: number;       // kicker corner piece at every slab-edge corner, length mm (0 = none)
   upstandMm: number;             // upstand / planter wall height when the layer name gives none, mm
@@ -194,7 +196,7 @@ export const PRESETS: Record<FormworkSystem, { label: string; note: string; rule
       system: "tierod", wallWidths: range(125, 600, 25), stdHeight: 2400, fullHeight: false, bottomStrip: 0, minFiller: 100, deckPlywoodMax: 0.05, propKn: 20,
       internalCorner: 100, internalCornerLeg: 125, wallEcAngles: false, endCorners: false, columnSetPct: 100, externalCorner: 63.5, kickerMm: 150, tie: "rod", tieH: 800, tieV: 600,
       deckWidths: range(200, 600, 25), deckLengths: [1200, 1050, 900, 850, 800], midBeam: 150, propHead: [150, 300],
-      soffitCornerLen: 1800, soffitCornerW: 100, soffitCornerLeg: 125, beamCapLeg: 175, bothLegs: true, kickerCornerLen: 330, upstandMm: 250, propSpacing: 1.2, supportSets: 1, beamLenStep: 25, columnsSeparate: true, columnFirstCast: 2400, coresWithColumns: true, stairClosed: true, stairStyle: "india", lossPct: 5, sparePct: {},
+      soffitCornerLen: 1800, soffitCornerW: 100, soffitCornerLeg: 125, beamCapLeg: 175, cornersOff: true, mirrorFaces: true, bothLegs: true, kickerCornerLen: 330, upstandMm: 250, propSpacing: 1.2, supportSets: 1, beamLenStep: 25, columnsSeparate: true, columnFirstCast: 2400, coresWithColumns: true, stairClosed: true, stairStyle: "india", lossPct: 5, sparePct: {},
     },
   },
   flattie: {
@@ -204,7 +206,7 @@ export const PRESETS: Record<FormworkSystem, { label: string; note: string; rule
       system: "flattie", wallWidths: range(100, 500, 50), stdHeight: 2700, fullHeight: true, bottomStrip: 40, minFiller: 100, deckPlywoodMax: 0.05, propKn: 20,
       internalCorner: 150, internalCornerLeg: 150, wallEcAngles: true, endCorners: false, columnSetPct: 100, externalCorner: 65, kickerMm: 200, tie: "flat", tieH: 450, tieV: 600,
       deckWidths: range(100, 600, 50), deckLengths: [1200, 1100, 900, 800, 600], midBeam: 100, propHead: [100, 200],
-      soffitCornerLen: 1800, soffitCornerW: 100, soffitCornerLeg: 150, beamCapLeg: 150, bothLegs: true, kickerCornerLen: 0, upstandMm: 250, propSpacing: 1.2, supportSets: 3, beamLenStep: 50, columnsSeparate: false, columnFirstCast: 0, coresWithColumns: false, stairClosed: true, stairStyle: "china", lossPct: 10, sparePct: {},
+      soffitCornerLen: 1800, soffitCornerW: 100, soffitCornerLeg: 150, beamCapLeg: 150, cornersOff: true, mirrorFaces: true, bothLegs: true, kickerCornerLen: 0, upstandMm: 250, propSpacing: 1.2, supportSets: 3, beamLenStep: 50, columnsSeparate: false, columnFirstCast: 0, coresWithColumns: false, stairClosed: true, stairStyle: "china", lossPct: 10, sparePct: {},
     },
   },
   acoform: {
@@ -214,7 +216,7 @@ export const PRESETS: Record<FormworkSystem, { label: string; note: string; rule
       system: "acoform", wallWidths: [], stdHeight: 2400, fullHeight: false, bottomStrip: 0, minFiller: 100, deckPlywoodMax: 0.05, propKn: 20,
       internalCorner: 100, internalCornerLeg: 100, wallEcAngles: true, endCorners: false, columnSetPct: 100, externalCorner: 65, kickerMm: 100, tie: "rod", tieH: 800, tieV: 800,
       deckWidths: [], deckLengths: [1200], midBeam: 100, propHead: [100, 230],
-      soffitCornerLen: 1200, soffitCornerW: 0, soffitCornerLeg: 0, beamCapLeg: 0, bothLegs: false, kickerCornerLen: 0, upstandMm: 250, propSpacing: 1.2, supportSets: 1, beamLenStep: 5, columnsSeparate: false, columnFirstCast: 0, coresWithColumns: false, stairClosed: true, stairStyle: "india", lossPct: 5, sparePct: {},
+      soffitCornerLen: 1200, soffitCornerW: 0, soffitCornerLeg: 0, beamCapLeg: 0, cornersOff: true, mirrorFaces: true, bothLegs: false, kickerCornerLen: 0, upstandMm: 250, propSpacing: 1.2, supportSets: 1, beamLenStep: 5, columnsSeparate: false, columnFirstCast: 0, coresWithColumns: false, stairClosed: true, stairStyle: "india", lossPct: 5, sparePct: {},
     },
   },
 };
@@ -269,6 +271,8 @@ export function normaliseLayoutRules(raw: unknown): LayoutRules {
     soffitCornerW: num(r.soffitCornerW, d.soffitCornerW, 0, 300),
     soffitCornerLeg: num(r.soffitCornerLeg, d.soffitCornerLeg, 0, 400),
     beamCapLeg: num(r.beamCapLeg, d.beamCapLeg, 0, 400),
+    cornersOff: typeof r.cornersOff === "boolean" ? r.cornersOff : d.cornersOff,
+    mirrorFaces: typeof r.mirrorFaces === "boolean" ? r.mirrorFaces : d.mirrorFaces,
     bothLegs: typeof r.bothLegs === "boolean" ? r.bothLegs : d.bothLegs,
     kickerCornerLen: num(r.kickerCornerLen, d.kickerCornerLen, 0, 1200),
     upstandMm: num(r.upstandMm, d.upstandMm, 50, 2000),
@@ -294,6 +298,8 @@ export function describeLayoutRules(r: LayoutRules): string[] {
   if (r.wallWidths.length) out.push(`Wall panel widths: ${r.wallWidths.join(", ")} mm.`);
   out.push(`Deck: ${r.deckLengths.join(" / ")} mm lengths${r.deckWidths.length ? `, widths ${r.deckWidths[0]}…${r.deckWidths[r.deckWidths.length - 1]}` : ""}; mid beam ${r.midBeam} mm, prop head ${r.propHead[0]} × ${r.propHead[1]}, props @ ≤ ${r.propSpacing} m.`);
   out.push(`${r.tie === "flat" ? "Flat ties" : "Tie rods"} @ ${r.tieH} × ${r.tieV} mm.`);
+  if (r.cornersOff) out.push(`Corner pieces are taken off the panels beside them: internal corner ${r.internalCorner} × ${r.internalCornerLeg} off the wall length${r.soffitCornerLeg ? `, soffit corner ${r.soffitCornerLeg} off the wall height` : ""}${r.beamCapLeg ? `, ${r.beamCapLeg} off the beam sides` : ""}.`);
+  if (r.mirrorFaces) out.push("Both faces of a wall are laid with the same joints; ties go through at the joints.");
   if (r.supportSets > 1) out.push(`Props and support heads stay up for ${r.supportSets} floors (${r.supportSets} sets).`);
   if (r.columnsSeparate) out.push(`Columns${r.coresWithColumns ? " and lift cores / L-walls" : ""} cast first with their own column formwork${r.columnFirstCast ? ` (up to ${r.columnFirstCast} mm)` : ""}.`);
   if (r.lossPct) out.push(`${r.lossPct} % added on small parts (pins, wedges, ties).`);

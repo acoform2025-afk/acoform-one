@@ -10,6 +10,7 @@ import { SystemSelect } from "./system-select";
 import { ColumnSetsInput } from "./column-sets-input";
 import { wallMarks } from "@/lib/design-engine/floor-panels";
 import { PRESETS, describeLayoutRules } from "@/lib/design-engine/layout-rules";
+import { heightMakeup } from "@/lib/design-engine/height-makeup";
 import { minOf, maxOf } from "@/lib/util/minmax";
 
 export const metadata = { title: "Panel layout & BOM" };
@@ -165,6 +166,24 @@ export default async function PanelsPage({ params, searchParams }: { params: Pro
           {s.warnings.map((w) => <li key={w}>• {w}</li>)}
         </ul>
       ) : null}
+
+      {(() => {
+        const slabMm = Number(r.t.params.slabMm) || 150, floorMm = Math.round((Number(r.t.params.floorHeight) || 0) * 1000);
+        const hs = heightMakeup({ faces: result.faces, beams: result.beams, floorMm, slabMm, stdHeight: opt.stdHeight, capLeg: r.layoutRules?.beamCapLeg ?? 0 });
+        if (!hs.length) return null;
+        const bad = hs.filter((x) => !x.ok).length;
+        return (
+          <details className="mt-4 rounded-lg border border-graphite-800 bg-graphite-900 p-3" open>
+            <summary className="cursor-pointer text-sm font-medium text-graphite-200">Height check — {bad ? <span className="text-signal-red">{bad} line{bad === 1 ? " does" : "s do"} not add up</span> : <span className="text-signal-green">all pieces add up</span>}</summary>
+            <p className="mt-1 text-xs text-graphite-400">The pieces of a wall must add up to the floor height ({floorMm} mm), those of a beam to its depth. Red = a gap or a clash on site.</p>
+            <table className="mt-2 w-full max-w-3xl text-xs">
+              <tbody className="font-mono text-graphite-300">
+                {hs.slice(0, 40).map((x, i) => <tr key={i} className="border-t border-graphite-800"><td className="py-1 pr-3 font-sans text-graphite-200">{x.what} <span className="text-graphite-500">× {x.n}</span></td><td className="py-1 pr-3">{x.parts.map((p) => `${p.name} ${p.mm}`).join(" + ")}</td><td className={`py-1 text-right ${x.ok ? "text-signal-green" : "font-semibold text-signal-red"}`}>= {x.sum}{x.ok ? "" : ` (should be ${x.should})`}</td></tr>)}
+              </tbody>
+            </table>
+          </details>
+        );
+      })()}
 
       <div className="mt-5 overflow-x-auto rounded-lg border border-graphite-800">
         <table className="w-full min-w-[760px] text-left text-sm">

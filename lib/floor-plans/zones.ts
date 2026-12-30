@@ -226,11 +226,12 @@ export function layoutZone(code: string, z: { rings: Pt[][]; area: number; box: 
 }
 
 /** Every wall panel numbered face by face (F12-01 …), in the order laid from the start of the face. */
-export function wallPanelNumbers(faces: { code: string; height: number; panels: number[]; filler: number; top: number; end?: boolean }[], stdHeight: number, codeFor: (w: number) => string) {
+export function wallPanelNumbers(faces: { code: string; height: number; panels: number[]; filler: number; top: number; end?: boolean; odd?: number[] }[], stdHeight: number, codeFor: (w: number) => string) {
   const out: { no: string; face: string; code: string; w: number; h: number }[] = [];
   for (const f of faces) {
     let k = 0;
-    for (const w of f.panels) {
+    for (const [i, w] of f.panels.entries()) {
+      if (f.odd?.includes(i)) { out.push({ no: `${f.code}-${String(++k).padStart(2, "0")}F`, face: f.code, code: `WF-${w}-${f.height}`, w, h: f.height }); continue; }
       out.push({ no: `${f.code}-${String(++k).padStart(2, "0")}`, face: f.code, code: codeFor(w), w, h: stdHeight });
       if (f.top > 0) out.push({ no: `${f.code}-${String(k).padStart(2, "0")}T`, face: f.code, code: `WT-${w}-${f.top}`, w, h: f.top });
     }

@@ -161,7 +161,8 @@ export function buildScene3(o: {
         for (let k = 0; k < n; k++) pinList.push([jx, base + 0.15 + k * 0.3, jz, ux, uy]);
       }
     }
-    for (const w of f.panels) {
+    for (const [i, w] of f.panels.entries()) {
+      if (f.odd?.includes(i)) { quad(run, run + w, 0, Hm, "fill", `${f.code} · made to size ${w} × ${f.height}`); special++; run += w; continue; }
       quad(run, run + w, 0, main, "std", `${f.code} · ${w} × ${o.stdHeight}`); wallN++;
       if (top > 0) { quad(run, run + w, main, main + top, "top", `${f.code} · top ${w} × ${f.top}`); special++; }
       run += w;
@@ -171,13 +172,14 @@ export function buildScene3(o: {
   // soffit corner on every wall face: a vertical leg on the wall top and a horizontal leg under the slab into the room
   const scV = (o.scMm?.[1] ?? 125) / 1000, scH = (o.scMm?.[0] ?? 100) / 1000;
   for (const f of o.faces) {
-    const fg = f.geo ?? (f.geo3 && f.geo3.z0 + f.height >= H * 1000 - 10 ? f.geo3 : undefined);   // pieces under a window sill have none
+    if (f.sc === 0 && f.noDeck) continue;
+    const fg = f.geoFull ?? f.geo ?? (f.geo3 && f.geo3.z0 + f.height >= H * 1000 - 10 ? f.geo3 : undefined);   // pieces under a window sill have none
     if (!fg || !(mpp > 0)) continue;
     const { a: A, b: B, off } = fg;
     const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy); if (!L) continue;
     const ux = dx / L, uy = dy / L, nx = -uy, ny = ux, s = off < 0 ? -1 : 1, offM = (off * mpp) + s * 0.005;
     const a: Pt = [A[0] * mpp + nx * offM, A[1] * mpp + ny * offM], b: Pt = [a[0] + ux * L * mpp, a[1] + uy * L * mpp];
-    const Hf = Math.min(H, (f.geo ? 0 : f.geo3!.z0 / 1000) + f.height / 1000);
+    const Hf = Math.min(H, (f.geo ? 0 : f.geo3!.z0 / 1000) + (f.height + (f.sc ?? 0)) / 1000);
     const c = `${f.code} · soffit corner ${o.scMm?.[0] ?? 100} × ${o.scMm?.[1] ?? 125}`;
     panels.push({ p: [[a[0], Hf - scV, a[1]], [b[0], Hf - scV, b[1]], [b[0], Hf, b[1]], [a[0], Hf, a[1]]], k: "sc", c, z: f.code, n: [nx * s, 0, ny * s] });
     const ox = nx * s * scH, oy = ny * s * scH;      // horizontal leg, away from the concrete
@@ -524,7 +526,7 @@ export function buildScene3(o: {
     const hF = Math.min(H, f.height / 1000);
     // one face of each wall carries the ties (the face looking +x, or +y when square to it); the other gets their far ends
     const pick = nx > 0.01 || (Math.abs(nx) <= 0.01 && ny > 0);
-    if (pick) {
+    if (f.ties ? f.ties.length : pick) {
       // wall thickness behind this face (probe into the wall, up to 600 mm)
       const mx = a[0] + ux * L / 2, my = a[1] + uy * L / 2;
       let thk = 0; for (let d = 0.02; d <= 0.6; d += 0.01) { if (!inRings([mx - nx * d, my - ny * d], o.zoneWalls)) break; thk = d; }
@@ -533,7 +535,8 @@ export function buildScene3(o: {
       // tie positions along the wall: at the joints between the wall panels (ties pass through the panel edge ribs),
       // else at the tie spacing
       const pos: number[] = [];
-      if (f.panels.length > 1) { let run = 0; for (let i = 0; i < f.panels.length - 1; i++) { run += f.panels[i] / 1000; pos.push(run); } if (f.filler) pos.push(run + f.panels[f.panels.length - 1] / 1000); }
+      if (f.ties) pos.push(...f.ties.map((x) => x / 1000));
+      else if (f.panels.length > 1) { let run = 0; for (let i = 0; i < f.panels.length - 1; i++) { run += f.panels[i] / 1000; pos.push(run); } if (f.filler) pos.push(run + f.panels[f.panels.length - 1] / 1000); }
       else { const nT = Math.max(1, Math.ceil(L / tH)); for (let i = 0; i < nT; i++) pos.push(((i + 0.5) * L) / nT); }
       for (const t of pos) {
         if (t > L - 0.03) continue;

@@ -24,7 +24,7 @@ export type ReadingFp = {
 };
 export type Approved = { at: string; by?: string; fp: ReadingFp };
 
-type Inp = { zoneWalls: Pt[][]; zoneBeams: Pt[][]; zoneCols: Pt[][]; zoneStairs: unknown[] };
+type Inp = { faces: { length: number; part?: string }[]; zoneWalls: Pt[][]; zoneBeams: Pt[][]; zoneCols: Pt[][]; zoneStairs: unknown[] };
 type Res = { faces: { panels: number[]; filler: number }[]; bom: { qty: number; group: string }[] };
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
@@ -38,7 +38,7 @@ export function readingFingerprint(inp: Inp, zones: Zone[], result: Res): Readin
   return {
     v: 1,
     walls: walls.length, wallLen: r1(walls.reduce((a, r) => a + ringLen(r), 0)),
-    faces: result.faces.length, openFaces: result.faces.filter((f) => !f.panels.length && !f.filler).length,
+    faces: inp.faces.filter((f) => !f.part && f.length >= 60).length, openFaces: result.faces.filter((f) => !f.panels.length && !f.filler).length,
     zones: zones.length, deckArea: r1(zones.reduce((a, z) => a + z.area, 0)),
     beams: inp.zoneBeams.length, cols: inp.zoneCols.length, stairs: inp.zoneStairs.length,
     panels: result.bom.filter((b) => b.group !== "accessory").reduce((a, b) => a + b.qty, 0),
@@ -59,7 +59,7 @@ export function fingerprintDiff(approved: ReadingFp, now: ReadingFp): string[] {
   cmp("Beam / column outlines", approved.beams, now.beams);
   cmp("Columns", approved.cols, now.cols);
   cmp("Staircases", approved.stairs, now.stairs);
-  cmp("Pieces in the part list", approved.panels, now.panels);
+  if (out.length) cmp("Pieces in the part list", approved.panels, now.panels);     // on its own it only says the layout rules changed, not the reading
   if (!out.length && approved.hash !== now.hash) out.push("Same counts, but the wall outlines moved (positions differ by more than 10 mm)");
   return out;
 }

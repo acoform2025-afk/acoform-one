@@ -41,22 +41,23 @@ function Elevation({ t, sc, tieH, tieV, stdHeight }: { t: ModType; sc: number; t
   const w = W + padL + 24, h = Hh + padB + padT;
   const y0 = padT + Hh;                        // ground line (pt)
   const X = (mm: number) => padL + mm * sc, Y = (mm: number) => y0 - mm * sc;
-  const pieces: { x: number; w: number }[] = []; let run = 0;
-  for (const pw of f.panels) { pieces.push({ x: run, w: pw }); run += pw; }
+  const pieces: { x: number; w: number; odd: boolean }[] = []; let run = 0;
+  for (const [i, pw] of f.panels.entries()) { pieces.push({ x: run, w: pw, odd: !!f.odd?.includes(i) }); run += pw; }
   // ties: at panel joints (incl. face ends) every tieH, rows every tieV starting 300 mm up
   const joints = [0, ...pieces.map((p) => p.x + p.w)];
   const tieRows: number[] = []; for (let z = 300; z < H - 150; z += tieV) tieRows.push(z);
   const tieX: number[] = []; let last = -1e9;
-  for (const j of joints) if (j - last >= tieH * 0.6 || j === joints[joints.length - 1]) { tieX.push(j); last = j; }
+  if (f.ties) tieX.push(...f.ties);
+  else for (const j of joints) if (j - last >= tieH * 0.6 || j === joints[joints.length - 1]) { tieX.push(j); last = j; }
   const fs = 6.2;
   return (
     <Svg width={w} height={h}>
       {pieces.map((p, i) => (
         <G key={i}>
-          <Rect x={X(p.x)} y={Y(main)} width={p.w * sc} height={main * sc} fill={PANEL} stroke="#1f2937" strokeWidth={0.6} />
-          {top > 0 ? <Rect x={X(p.x)} y={Y(H)} width={p.w * sc} height={top * sc} fill={TOP} stroke="#1f2937" strokeWidth={0.6} /> : null}
-          {p.w * sc > 9 ? <Text x={X(p.x + p.w / 2) - 6} y={Y(main / 2)} style={{ fontSize: fs, fontFamily: "Carlito" }}>{String(p.w)}</Text> : null}
-          {top > 0 && p.w * sc > 9 && top * sc > 6 ? <Text x={X(p.x + p.w / 2) - 6} y={Y(main + top / 2) + 2} style={{ fontSize: fs - 0.8, fontFamily: "Carlito", color: GRAY }}>{String(top)}</Text> : null}
+          <Rect x={X(p.x)} y={Y(p.odd ? H : main)} width={p.w * sc} height={(p.odd ? H : main) * sc} fill={p.odd ? FILL : PANEL} stroke={p.odd ? RED : "#1f2937"} strokeWidth={0.6} />
+          {top > 0 && !p.odd ? <Rect x={X(p.x)} y={Y(H)} width={p.w * sc} height={top * sc} fill={TOP} stroke="#1f2937" strokeWidth={0.6} /> : null}
+          {p.w * sc > 9 ? <Text x={X(p.x + p.w / 2) - 6} y={Y(main / 2)} style={{ fontSize: fs, fontFamily: "Carlito" }}>{p.odd ? `F${p.w}` : String(p.w)}</Text> : null}
+          {top > 0 && !p.odd && p.w * sc > 9 && top * sc > 6 ? <Text x={X(p.x + p.w / 2) - 6} y={Y(main + top / 2) + 2} style={{ fontSize: fs - 0.8, fontFamily: "Carlito", color: GRAY }}>{String(top)}</Text> : null}
         </G>
       ))}
       {f.filler > 0 ? (
@@ -333,7 +334,7 @@ export function ModulationDocument({ types, info, totalFaces, columns = [], beam
       {types.length ? (
       <Page size="A3" orientation="landscape" style={pageStyle}>
         <Text style={{ fontSize: 15, fontWeight: "bold" }}>WALL MODULATION SCHEDULE</Text>
-        <Text style={{ color: GRAY, marginBottom: 8 }}>{totalFaces} wall faces grouped into {types.length} types. Wall panels {info.stdHeight} mm high + top pieces; F = filler (made to size); black dots = tie positions (@ {info.tieH} h × {info.tieV} v); green dashed = alignment walers (W600 and top row, one face of each wall); yellow triangle = push-pull prop (about every 3 m). All sizes in mm. Also in this set: {columns.length} column types, {bt.length} beam types, {stairs.length} staircase{stairs.length === 1 ? "" : "s"}, accessory schedule.</Text>
+        <Text style={{ color: GRAY, marginBottom: 8 }}>{totalFaces} wall faces grouped into {types.length} types. Wall panels {info.stdHeight} mm high + top pieces; F = filler (made to size); black dots = ties, at the panel joints, once per wall (rows @ {info.tieH} h × {info.tieV} v); green dashed = alignment walers (W600 and top row, one face of each wall); yellow triangle = push-pull prop (about every 3 m). All sizes in mm. Also in this set: {columns.length} column types, {bt.length} beam types, {stairs.length} staircase{stairs.length === 1 ? "" : "s"}, accessory schedule.</Text>
         <View style={{ borderWidth: 0.6, borderColor: "#999" }}>
           <View style={{ flexDirection: "row", backgroundColor: "#fdf3e4", fontWeight: "bold" }}>
             {["Type", "Nos", "Length", "Height", "Panels (width)", "Top", "Filler", "Faces"].map((h, i) => (

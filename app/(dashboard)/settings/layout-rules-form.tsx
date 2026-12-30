@@ -87,7 +87,7 @@ export function LayoutRulesForm({ r, canEdit }: { r: LayoutRules; canEdit: boole
         {n("propSpacing", "Max prop spacing", "(m)", 0.05)}
         {n("soffitCornerLen", "Soffit corner length", "(mm)")}
         {n("soffitCornerW", "Soffit corner width", "(mm, deck starts inside it)")}
-        {n("soffitCornerLeg", "Soffit corner leg down the wall", "(mm, e.g. 125)")}
+        {n("soffitCornerLeg", "Soffit corner leg down the wall", "(mm, e.g. 125; 0 = not set)")}
         {n("beamCapLeg", "Beam cap leg down the beam side", "(mm, e.g. 175)")}
         {n("supportSets", "Sets of props / support heads", "(floors kept up)")}
       </div>
@@ -108,7 +108,9 @@ export function LayoutRulesForm({ r, canEdit }: { r: LayoutRules; canEdit: boole
       <div className="mt-2">{chk("coresWithColumns", "Lift cores and L-shaped shear walls (drawn on the column layer): outer faces cast first with the column set", "Shaft faces inside a lift core always stay with the walls (Cosmos / Royce One practice).")}</div>
       <div className="mt-2">{chk("wallEcAngles", "External corner angles on outside wall corners", "Off: outside corners are formed by external wall panels (WE), as Cosmos does.")}</div>
       <div className="mt-2">{chk("endCorners", "External corner angle at both corners of every wall end", "Closes the joint between the wall-end panel and the face panels. Off: the end panel is only pinned to them.")}</div>
-      <div className="mt-2">{chk("bothLegs", "Count corner and soffit-corner area on both legs", "Indian BOM practice (e.g. 100 × 125 soffit corner = 0.225 m² per metre). Off = one leg only.")}</div>
+      <div className="mt-2">{chk("cornersOff", "Take the corner pieces off the panels beside them", "Internal corner legs come off the wall length, the soffit corner leg off the wall height and the beam sides — the strip a corner piece forms is not listed again as a panel. Needs the soffit corner leg above.")}</div>
+      <div className="mt-2">{chk("mirrorFaces", "Same panel joints on both faces of a wall", "The shorter face is laid first and repeated on the other side, so the ties go straight through at the joints. Off: each face is filled on its own.")}</div>
+      <div className="mt-2">{chk("bothLegs", "Count corner and soffit-corner area on both legs", "Indian BOM practice (e.g. 100 × 125 soffit corner = 0.225 m² per metre). Off = one leg only (always both when the corners are taken off the panels).")}</div>
 
       <TableStylesPanel styles={v.tableStyles ?? {}} onChange={(t) => set("tableStyles", t)} canEdit={canEdit} />
       <PkRulesPanel pk={v.pk ?? DEFAULT_PK} onChange={(p) => set("pk", p)} canEdit={canEdit} />

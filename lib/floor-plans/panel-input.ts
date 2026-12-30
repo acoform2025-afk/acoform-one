@@ -107,8 +107,17 @@ export function panelInputs(t: Takeoff, model: DxfModel | null, rules: MeasureRu
     for (let i = 1; i < s.pts.length; i++) {
       const L = mm(Math.hypot(s.pts[i][0] - s.pts[i - 1][0], s.pts[i][1] - s.pts[i - 1][1]));
       const a = s.pts[i - 1], b = s.pts[i];
-      faces.push({ code: `${s.code}.${i}A`, length: L, height: h, geo: { a, b, off: half } }, { code: `${s.code}.${i}B`, length: L, height: h, geo: { a, b, off: -half } });
-      if (i > 1 && Math.abs(angleAt(s.pts[i - 2], s.pts[i - 1], s.pts[i]) - 90) < 30) corners += 2;
+      // at a right-angle bend the face on the inside of the bend is shorter by half the wall and gets the internal corner,
+      // the one on the outside is longer by half the wall and gets the external corner
+      const bend = (k: number) => { if (k < 1 || k > s.pts.length - 2 || Math.abs(angleAt(s.pts[k - 1], s.pts[k], s.pts[k + 1]) - 90) >= 30) return 0; const p = s.pts[k - 1], v = s.pts[k], q = s.pts[k + 1]; return Math.sign((v[0] - p[0]) * (q[1] - v[1]) - (v[1] - p[1]) * (q[0] - v[0])); };
+      const b0 = bend(i - 1), b1 = bend(i), hm = mpp > 0 ? half * mpp * 1000 : 0;
+      for (const [sd, nm] of [[1, "A"], [-1, "B"]] as const) {
+        const e0 = b0 ? (b0 === sd ? -hm : hm) : 0, e1 = b1 ? (b1 === sd ? -hm : hm) : 0, len = L + e0 + e1;
+        if (len < 20) continue;
+        const at = (m: number): Pt => [a[0] + ((b[0] - a[0]) * m) / L, a[1] + ((b[1] - a[1]) * m) / L];
+        faces.push({ code: `${s.code}.${i}${nm}`, length: len, height: h, geo: { a: at(-e0), b: at(L + e1), off: sd * half }, ...(b0 === sd ? { ic0: true } : {}), ...(b1 === sd ? { ic1: true } : {}) });
+      }
+      if (b0) { corners++; extCorners++; }
     }
   }
   // DXF walls: every edge of the merged wall outlines is one face (overlapping / duplicated pieces once);
@@ -128,8 +137,25 @@ export function panelInputs(t: Takeoff, model: DxfModel | null, rules: MeasureRu
     const k = `${o.ring}:${o.edge}`; (cutsOf.get(k) ?? cutsOf.set(k, []).get(k)!).push({ f0: o.t0 / Ld, f1: o.t1 / Ld, door: o.door, thk: o.thk, mid });
   }
   const colEdges = new Set(auto?.columnWallEdges ?? []);
+  // a corner of a wall outline is internal (concrete on 3 of 4 sides → internal corner IC) or external (1 of 4 → external corner EC)
+  const kindAt = (a: Pt, v: Pt, c: Pt, ring?: number): "int" | "ext" => {
+    if (ring == null || !solidPx.length || !(mpp > 0)) return "int";
+    const d = 0.04 / mpp, l1 = Math.hypot(a[0] - v[0], a[1] - v[1]) || 1, l2 = Math.hypot(c[0] - v[0], c[1] - v[1]) || 1;
+    const u1: Pt = [(a[0] - v[0]) / l1, (a[1] - v[1]) / l1], u2: Pt = [(c[0] - v[0]) / l2, (c[1] - v[1]) / l2];
+    let n = 0; for (const s1 of [1, -1]) for (const s2 of [1, -1]) if (nearRings([v[0] + (u1[0] * s1 + u2[0] * s2) * d, v[1] + (u1[1] * s1 + u2[1] * s2) * d], solidPx, 0)) n++;
+    return n >= 3 ? "int" : "ext";
+  };
   const addRun = (pts: Pt[], closed: boolean, twoSided: boolean, ring?: number) => {
     const seg = pts.length - (closed ? 0 : 1);
+    // which kind of corner each point of the outline is (internal → the corner piece takes its leg off both faces)
+    const kinds: ("int" | "ext" | null)[] = pts.map((v, i) => {
+      if (!closed && (i === 0 || i === pts.length - 1)) return null;
+      const a = pts[(i + pts.length - 1) % pts.length], c = pts[(i + 1) % pts.length];
+      return Math.abs(angleAt(a, v, c) - 90) < 30 ? kindAt(a, v, c, ring) : null;
+    });
+    const turn = (i: number) => { const a = pts[(i + pts.length - 1) % pts.length], v = pts[i], c = pts[(i + 1) % pts.length]; return Math.sign((v[0] - a[0]) * (c[1] - v[1]) - (v[1] - a[1]) * (c[0] - v[0])); };
+    /** Is the corner at point i internal for the face on side sd of the line (0 = outline / single line)? */
+    const isInt = (i: number, sd: number) => kinds[i] === "int" && (sd === 0 || turn(i) === sd);
     for (let i = 0; i < seg; i++) {
       const a = pts[i], b = pts[(i + 1) % pts.length];
       const L = mm(Math.hypot(b[0] - a[0], b[1] - a[1]));
@@ -142,7 +168,8 @@ export function panelInputs(t: Takeoff, model: DxfModel | null, rules: MeasureRu
         // (and under each window) — the same pieces as an opening drawn by hand
         const at = (f: number): Pt => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
         let pos = 0, k = 0;
-        const piece = (f0: number, f1: number) => { const len = (f1 - f0) * L; if (len >= 60) faces.push({ code: `F${n}.${++k}`, length: len, height: H, geo: { a: at(f0), b: at(f1), off: side } }); };
+        const j = (i + 1) % pts.length;
+        const piece = (f0: number, f1: number) => { const len = (f1 - f0) * L; if (len >= 60) faces.push({ code: `F${n}.${++k}`, length: len, height: H, geo: { a: at(f0), b: at(f1), off: side }, ...(f0 <= 0 && isInt(i, 0) ? { ic0: true } : {}), ...(f1 >= 1 && isInt(j, 0) ? { ic1: true } : {}) }); };
         cuts.forEach((c, ci) => {
           piece(pos, c.f0);
           const w = (c.f1 - Math.max(pos, c.f0)) * L;
@@ -161,20 +188,13 @@ export function panelInputs(t: Takeoff, model: DxfModel | null, rules: MeasureRu
         piece(pos, 1);
         continue;
       }
-      faces.push({ code: `F${n}`, length: L, height: H, geo: { a, b, off: side }, ...(ring != null && colEdges.has(`${ring}:${i}`) ? { set: "column" as const } : {}) });
-      if (twoSided) faces.push({ code: `F${n}B`, length: L, height: H, geo: { a, b, off: -side } });
+      const j = (i + 1) % pts.length, ends = (sd: number) => ({ ...(isInt(i, sd) ? { ic0: true } : {}), ...(isInt(j, sd) ? { ic1: true } : {}) });
+      faces.push({ code: `F${n}`, length: L, height: H, geo: { a, b, off: side }, ...ends(twoSided ? 1 : 0), ...(ring != null && colEdges.has(`${ring}:${i}`) ? { set: "column" as const } : {}) });
+      if (twoSided) faces.push({ code: `F${n}B`, length: L, height: H, geo: { a, b, off: -side }, ...ends(-1) });
     }
-    // a corner of a wall outline is internal (concrete on 3 of 4 sides → internal corner IC) or external (1 of 4 → external corner EC)
-    const kind = (a: Pt, v: Pt, c: Pt): "int" | "ext" => {
-      if (ring == null || !solidPx.length || !(mpp > 0)) return "int";
-      const d = 0.04 / mpp, l1 = Math.hypot(a[0] - v[0], a[1] - v[1]) || 1, l2 = Math.hypot(c[0] - v[0], c[1] - v[1]) || 1;
-      const u1: Pt = [(a[0] - v[0]) / l1, (a[1] - v[1]) / l1], u2: Pt = [(c[0] - v[0]) / l2, (c[1] - v[1]) / l2];
-      let n = 0; for (const s1 of [1, -1]) for (const s2 of [1, -1]) if (nearRings([v[0] + (u1[0] * s1 + u2[0] * s2) * d, v[1] + (u1[1] * s1 + u2[1] * s2) * d], solidPx, 0)) n++;
-      return n >= 3 ? "int" : "ext";
-    };
     // a corner next to a wall end (face ≤ 250 mm) is closed by the stop-end, not by an external corner angle
     const isEnd = (p: Pt, q: Pt) => mm(Math.hypot(q[0] - p[0], q[1] - p[1])) <= 250;
-    const count = (a: Pt, v: Pt, c: Pt) => { if (Math.abs(angleAt(a, v, c) - 90) < 30) { if (kind(a, v, c) === "int") corners++; else if (!isEnd(a, v) && !isEnd(v, c)) extCorners++; } };
+    const count = (a: Pt, v: Pt, c: Pt) => { if (Math.abs(angleAt(a, v, c) - 90) < 30) { if (kindAt(a, v, c, ring) === "int") corners++; else if (!isEnd(a, v) && !isEnd(v, c)) extCorners++; } };
     for (let i = 1; i < pts.length - (closed ? 0 : 1); i++) count(pts[i - 1], pts[i], pts[(i + 1) % pts.length]);
     if (closed && pts.length > 2) count(pts[pts.length - 1], pts[0], pts[1]);
   };
@@ -218,7 +238,7 @@ export function panelInputs(t: Takeoff, model: DxfModel | null, rules: MeasureRu
       cuts.sort((x, y) => x.from - y.from);
       const pt = (mmv: number): Pt => { const k = mmv / f.length; return [A[0] + dx * k, A[1] + dy * k]; };
       let pos = 0, k = 0;
-      const run = (x0: number, x1: number) => { if (x1 - x0 >= 60) out.push({ code: `${f.code}.${++k}`, length: x1 - x0, height: f.height, geo: { a: pt(x0), b: pt(x1), off: f.geo!.off } }); };
+      const run = (x0: number, x1: number) => { if (x1 - x0 >= 60) out.push({ code: `${f.code}.${++k}`, length: x1 - x0, height: f.height, geo: { a: pt(x0), b: pt(x1), off: f.geo!.off }, ...(x0 <= 0 && f.ic0 ? { ic0: true } : {}), ...(x1 >= f.length && f.ic1 ? { ic1: true } : {}), ...(f.set ? { set: f.set } : {}) }); };
       for (const [i, c] of cuts.entries()) {
         run(pos, c.from);
         const w = c.to - Math.max(pos, c.from);
@@ -414,12 +434,16 @@ export function panelInputs(t: Takeoff, model: DxfModel | null, rules: MeasureRu
   // for the training record: drawing units → plan metres, the reader's keep / drop decision, and the plan's own region
   const reg = t.dxf?.region;
   const readFrame = frame ? { toM: (q: Pt): Pt => toM(frame!.toPx(q)), inRegion: reg ? (q: Pt) => { const [x, y] = frame!.toPx(q); return x >= reg[0] && x <= reg[2] && y >= reg[1] && y <= reg[3]; } : undefined, onFloor: auto?.onFloor } : null;
-  // which wall faces look outside the building: the open (formwork) side has no slab 150 mm beyond it
-  if (decks.length && mpp > 0) {
+  // every face: the way its open (formwork) side looks, whether that is outside the building, and whether a slab meets its top
+  // (no slab outside the building nor over a duct / lift / stair well: no soffit corner there)
+  if (mpp > 0) {
     for (const fr of faceFrames(faces as never, mpp, zoneWalls)) {
-      if ((fr.f as unknown as { part?: string }).part) continue;
+      const F = fr.f as unknown as Face; if (F.part) continue;
+      F.n = fr.n;
+      if (!decks.length) continue;
       const q: Pt = [(fr.a[0] + fr.b[0]) / 2 + fr.n[0] * 0.15, (fr.a[1] + fr.b[1]) / 2 + fr.n[1] * 0.15];
-      if (!decks.some((d) => inRingsM(q, [d.pts]))) (fr.f as unknown as Face).outer = true;
+      const on = decks.filter((d) => inRingsM(q, [d.pts]));
+      if (!on.length) { F.outer = true; F.noDeck = true; } else if (on.every((d) => d.holes.some((h) => inRingsM(q, [h])))) F.noDeck = true;
     }
   }
   return { faces, decks, beams, corners, extCorners, upstands: auto?.upstands ?? [], openings, columns, totals, shell: g, stairSets, stairs, zoneWalls, zoneGaps, zoneBeams, zoneCols, zoneBeam3, zoneStairs, zoneStairOrient, zoneOpenings, zoneArch: archItems, sunk: auto?.sunk ?? [], readNotes, readFrame };

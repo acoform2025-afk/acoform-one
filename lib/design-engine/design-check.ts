@@ -197,12 +197,14 @@ export function designCheck(o: CheckInput) {
     const xs = big.rings[0].map((p) => p[0]), ys = big.rings[0].map((p) => p[1]);
     add({ sev: "warn", kind: "uncovered", where: z.code, detail: `${z.specialArea.toFixed(2)} m² of zone ${z.code} (${z.area.toFixed(1)} m²) is not covered by standard deck panels — ${z.specials.length} piece(s) need special deck panels or plywood.`, at: [(minOf(xs) + maxOf(xs)) / 2, (minOf(ys) + maxOf(ys)) / 2], z: Hm });
   }
-  // ── wall panel height: every normal wall face should reach the underside of the slab (clear height), not stop short or poke through
+  // ── height make-up: the pieces of every full wall face (panel + top panel + soffit corner) must add up to the clear
+  //    height under the slab; a face laid to another height on purpose (parapet, upstand) is not judged
   if (o.H > 0) for (const f of o.faces) {
     if (f.set === "column" || /-O\d+[HS]$/.test(f.code) || f.length < 300 || !(f.height > 0.6 * o.H)) continue;   // parapets / upstands are lower on purpose
-    const d = f.height - o.H;
-    if (d < -60) add({ sev: "warn", kind: "face-height", where: f.code, detail: `Panels of ${f.code} are ${Math.round(f.height)} mm high but the clear height is ${Math.round(o.H)} mm — ${Math.round(-d)} mm of wall is left open at the top.` });
-    else if (d > 150) add({ sev: "warn", kind: "face-height", where: f.code, detail: `Panels of ${f.code} are ${Math.round(f.height)} mm high, ${Math.round(d)} mm above the clear height ${Math.round(o.H)} mm — they will run into the slab above.` });
+    const sc = f.sc ?? 0, d = f.height + sc - o.H;
+    const parts = `${f.panels.length ? Math.min(o.stdHeight, f.height) : f.height} panel${f.top ? ` + ${f.top} top` : ""}${sc ? ` + ${sc} soffit corner` : ""}`;
+    if (d < -5) add({ sev: d < -60 ? "error" : "warn", kind: "face-height", where: f.code, detail: `${parts} = ${Math.round(f.height + sc)} mm, but the clear height is ${Math.round(o.H)} mm — ${Math.round(-d)} mm of wall is left open at the top.` });
+    else if (d > 5) add({ sev: d > 150 ? "error" : "warn", kind: "face-height", where: f.code, detail: `${parts} = ${Math.round(f.height + sc)} mm, ${Math.round(d)} mm more than the clear height ${Math.round(o.H)} mm — the panels run into the slab above.` });
   }
   // ── pin holes of special panels
   for (const p of pinHoleCheck(o.specs)) add({ sev: "warn", kind: "pin-hole", where: p.code, detail: p.issue });

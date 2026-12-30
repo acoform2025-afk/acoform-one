@@ -9,9 +9,10 @@ export type FaceMarks = { code: string; a: Pt; b: Pt; n: Pt; joints: Pt[]; fille
 
 /** "3×600 + 450 + F137" */
 export function panelString(f: FaceLayout): string {
-  const parts: string[] = [];
+  const parts: string[] = [], odd = (i: number) => !!f.odd?.includes(i);
   for (let i = 0; i < f.panels.length;) {
-    let j = i; while (j < f.panels.length && f.panels[j] === f.panels[i]) j++;
+    if (odd(i)) { parts.push(`F${f.panels[i]}`); i++; continue; }
+    let j = i; while (j < f.panels.length && f.panels[j] === f.panels[i] && !odd(j)) j++;
     parts.push(j - i > 1 ? `${j - i}×${f.panels[i]}` : `${f.panels[i]}`); i = j;
   }
   if (f.filler) parts.push(`F${f.filler}`);

@@ -75,7 +75,7 @@ export async function runPanels(supabase: Supa, id: string, q: PanelQuery) {
   }
   const structural = t.structural ? await structuralOf(supabase, t, rules, project?.beams) : null;
   const inp = panelInputs(t, model, rules, { projectBeams: project?.beams, ...(structural ? { structural: { auto: structural.auto, unitToM: structural.unitToM } } : {}) });
-  const o: PanelOptions = { ...opt, faceEdits: t.panelEdits, extCorners: inp.extCorners, upstands: inp.upstands, sunk: inp.sunk, rules: layoutRules, tieH: Number(eng?.tie_spacing_h_mm) || 800, tieV: Number(eng?.tie_spacing_v_mm) || 800, deckLen: 1200, soffitArea: inp.totals.slab_soffit, slabMm: t.params.slabMm, openings: inp.openings, columns: inp.columns, stairSets: inp.stairSets, stairs: inp.stairs };
+  const o: PanelOptions = { ...opt, clearH: Math.round((t.params.floorHeight - t.params.slabMm / 1000) * 1000), faceEdits: t.panelEdits, extCorners: inp.extCorners, upstands: inp.upstands, sunk: inp.sunk, rules: layoutRules, tieH: Number(eng?.tie_spacing_h_mm) || 800, tieV: Number(eng?.tie_spacing_v_mm) || 800, deckLen: 1200, soffitArea: inp.totals.slab_soffit, slabMm: t.params.slabMm, openings: inp.openings, columns: inp.columns, stairSets: inp.stairSets, stairs: inp.stairs };
   const zones = buildZones(inp, (catalog ?? []) as unknown as CatPanel[], layoutRules);
   o.zoneDeck = zones.length ? { panels: zones.flatMap((z) => z.panels.map((p) => ({ code: p.code, w: p.w, L: p.L, custom: p.custom }))), specialArea: zones.reduce((a, z) => a + z.specialArea, 0), area: zones.reduce((a, z) => a + z.area, 0), zones: zones.length } : undefined;
   const result = layoutFloor(inp.faces, inp.decks, inp.beams, inp.corners, (catalog ?? []).map((c) => ({ ...c, width_mm: Number(c.width_mm), height_mm: Number(c.height_mm), weight_kg: Number(c.weight_kg), area_sqm: Number(c.area_sqm) })) as CatPanel[], o);
@@ -105,5 +105,5 @@ export function buildZones(inp: ReturnType<typeof panelInputs>, catalog: CatPane
   const deck = catalog.filter((c) => c.panel_category === "deck_panel");
   const deckW = pk ? [...new Set(pk.slabPanelWidths)].sort((a, b) => b - a) : sys?.deckWidths.length ? sys.deckWidths : deck.filter((c) => Number(c.height_mm) === 1200).map((c) => Number(c.width_mm));
   const codeFor = (w: number, L: number) => deck.find((c) => Number(c.width_mm) === w && Number(c.height_mm) === L)?.panel_code ?? `DP-${w}-${L}`;
-  return deckZones(inp.decks, inp.zoneWalls, inp.zoneGaps, 0.25, inp.zoneBeams).map((z, i) => layoutZone(`M${i + 1}`, z, deckW.length ? deckW : [600, 500, 450, 400, 300], lens, codeFor, sys?.midBeam ?? 100, 25, pk ? pk.slabCornerWidth : (sys?.soffitCornerW ?? 0), pk?.slabStrip ?? "end", pk?.slabRefill ?? true, pk?.slabMinStrip ?? 100));
+  return deckZones(inp.decks, inp.zoneWalls, inp.zoneGaps, 0.25, inp.zoneBeams).map((z, i) => layoutZone(`M${i + 1}`, z, deckW.length ? deckW : [600, 500, 450, 400, 300], lens, codeFor, sys?.midBeam ?? 100, 25, pk ? pk.slabCornerWidth : (rules?.soffitCornerW ?? 0), pk?.slabStrip ?? "end", pk?.slabRefill ?? true, pk?.slabMinStrip ?? 100));
 }
