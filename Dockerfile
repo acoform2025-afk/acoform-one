@@ -6,7 +6,7 @@ FROM node:22-slim AS libredwg
 # 0.14 release (the 0.14.8597 dev tarball used before was removed from GitHub, which broke every build from 15-12-2026)
 ARG LIBREDWG_VERSION=0.14
 ARG LIBREDWG_SHA256=62ebb73b984f865960f20ed26619ea5f8789d5e3fd088fa40a2598384da81275
-RUN apt-get update && apt-get install -y --no-install-recommends build-essential ca-certificates curl xz-utils \
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential pkg-config ca-certificates curl xz-utils \
  && curl -fsSL -o /tmp/libredwg.tar.xz "https://github.com/LibreDWG/libredwg/releases/download/${LIBREDWG_VERSION}/libredwg-${LIBREDWG_VERSION}.tar.xz" \
  && echo "${LIBREDWG_SHA256}  /tmp/libredwg.tar.xz" | sha256sum -c - \
  && tar -xJf /tmp/libredwg.tar.xz -C /tmp \
