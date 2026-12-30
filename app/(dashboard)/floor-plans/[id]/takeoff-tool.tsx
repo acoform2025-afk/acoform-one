@@ -530,7 +530,7 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
     const notes: string[] = [];
     if (pick) notes.push(`picked ${pick.title ? `"${pick.title}"` : `drawing ${pick.n}`} (${pick.w.toFixed(1)} × ${pick.h.toFixed(1)} m) as the typical floor`);
     if (floors) notes.push(`${floors} floors (${pick?.floors ? "from the drawing title" : info.floors ? info.source ?? "from the drawing" : `from "${project?.floorsFrom}"`})`);
-    if (fh) notes.push(`floor height ${fh} mm (${sec?.floorMm ? secFrom : info.heightMm ? (info.source && /level/.test(info.source) ? "from the level marks" : "from the drawing") : `from "${project?.floorMmFrom}"`})`);
+    if (fh) notes.push(`floor height ${fh} mm (${sec?.floorMm ? secFrom : info.heightMm ? (info.source && /section dimensions/.test(info.source) ? `from the ${info.source} — please confirm` : info.source && /level/.test(info.source) ? "from the level marks" : "from the drawing") : `from "${project?.floorMmFrom}"`})`);
     if (sec) notes.push(`${ownSec ? "" : `section of "${project?.sectionFrom}" — `}sections: slab ${sec.slabMm} mm concrete${sec.finishMm ? ` (+ ${sec.finishMm} mm floor finish, ${sec.totalMm} mm in all — finish not formed)` : ""}${slabMm ? "" : " — kept the slab you set"}${sec.beamMm ? ` · beams / lintels ${sec.beamMm} mm deep` : ""}`);
     if (!sec && noteSlab) notes.push(`slab ${noteSlab.mm} mm (from ${noteSlab.note})`);
     const dh = doorHeightFromTexts(modelRef.current.texts ?? []);

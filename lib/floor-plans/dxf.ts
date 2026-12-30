@@ -2143,6 +2143,7 @@ export function floorInfoFromTexts(texts: DxfText[], unitToM = 0.001, extra: str
   const stack = levelNameStack(texts, unitToM);
   if (!floors && stack?.floors) { floors = stack.floors; source = stack.source; }
   if (!heightMm && stack?.heightMm) { heightMm = stack.heightMm; hSource = stack.source; }
+  if (!heightMm) { const ds = floorHeightFromDims(texts, unitToM); if (ds) { heightMm = ds.mm; hSource = ds.source; } }
   if (!floors && heightMm) {
     const lv = levelMarks(texts).filter((v) => v >= 2000);
     if (lv.length >= 2) {
@@ -2151,6 +2152,45 @@ export function floorInfoFromTexts(texts: DxfText[], unitToM = 0.001, extra: str
     }
   }
   return { heightMm, floors, source: source ?? hSource };
+}
+
+/**
+ * Floor-to-floor height from the dimension lines of the sections, for drawings that state it nowhere in words and
+ * whose sections are too short to show 3 floor bands (wall / stair sections of one floor each). A floor height is
+ * dimensioned up the side of each such section, so the same vertical value (2.6–4.5 m) repeats in one column, one
+ * above the other: "3150" ×7 at the same x in PRJ-126. Room sizes on the plans repeat too, but scattered, and
+ * written along both axes. Rule: vertical dimension values (text turned 90°), grouped by value
+ * (±5 mm) and by column (same x within 1 m); the value with the deepest column is taken when that column holds ≥ 5
+ * and is clearly deeper than any other value's. unitToM: metres per drawing unit.
+ */
+export function floorHeightFromDims(texts: DxfText[], unitToM = 0.001): { mm: number; source: string } | null {
+  type D = { v: number; x: number; y: number };
+  const ds: D[] = [];
+  for (const t of texts) {
+    if (t.kind !== "dim") continue;
+    if (t.r == null || Math.abs(Math.sin(t.r)) < 0.9) continue;          // no rotation = written along x: a horizontal dimension
+    const s = t.text.trim();
+    const m = s.match(/^(\d{4})$/) ?? s.match(/^(\d\.\d{2,3})$/);
+    if (!m) continue;
+    const v = m[1].includes(".") ? Math.round(+m[1] * 1000) : +m[1];
+    if (v >= 2600 && v <= 4500) ds.push({ v: Math.round(v / 5) * 5, x: t.x, y: t.y });
+  }
+  if (ds.length < 3) return null;
+  const byV = new Map<number, D[]>();
+  for (const d of ds) byV.set(d.v, [...(byV.get(d.v) ?? []), d]);
+  const colOf = (list: D[]) => {
+    const c = new Map<number, number>();
+    for (const d of list) { const k = Math.round(d.x * unitToM); c.set(k, (c.get(k) ?? 0) + 1); }
+    return Math.max(0, ...c.values());
+  };
+  const ranked = [...byV.entries()].map(([v, list]) => ({ v, n: list.length, col: colOf(list) }))
+    .sort((a, b) => b.col - a.col || b.n - a.n);
+  // plan dimension strings also stack along a grid line (up to 4 alike in PRJ-126), so the floor height must stand
+  // clearly above them: ≥ 5 in one column and ≥ 1.5 × the next value's best column; otherwise nothing is guessed
+  const [best, next] = ranked;
+  if (!best || best.col < 5) return null;
+  if (next && best.col < 1.5 * next.col) return null;
+  return { mm: best.v, source: `section dimensions (${best.v} mm ×${best.n}, ${best.col} stacked)` };
 }
 
 const ORD: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, eight: 8, ninth: 9, nineth: 9, tenth: 10, eleventh: 11, twelfth: 12, twelth: 12, twelve: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15, sixteenth: 16, seventeenth: 17, eighteenth: 18, nineteenth: 19, twentieth: 20 };
