@@ -11,6 +11,7 @@ import { wallPanelNumbers } from "@/lib/floor-plans/zones";
 import { codesInTexts, compareLists } from "@/lib/floor-plans/compare-drawing";
 import { cleanFlats } from "@/lib/floor-plans/flats";
 import { isGroupOfPlans, isShellTitle, typicalPart } from "@/lib/floor-plans/dxf";
+import { oneStrokeXBox } from "@/lib/floor-plans/geom";
 import type { Pt } from "@/lib/floor-plans/calc";
 
 const near = (a: number, b: number, e = 0.02) => assert.ok(Math.abs(a - b) <= e, `${a} should be ${b}`);
@@ -103,5 +104,12 @@ for (const sys of ["acoform", "tierod"] as const) {
   assert.ok(isShellTitle("TOWER-A TYPICAL FLOOR SHELL PLAN")); assert.ok(!isShellTitle("PRJ-126 TOWER A SHELL PLAN AND CHECKLIST#1")); assert.ok(!isShellTitle("TYPICAL SHELL PLAN DETAIL"));
   const pick = typicalPart([{ kind: "plan", title: "STR. LAYOUT AT 2ND TO 14TH FLOOR", count: 900, w: 50, h: 50 }, { kind: "plan", title: "TOWER-A TYPICAL FLOOR SHELL PLAN", count: 60, w: 60, h: 54 }]);
   assert.equal(pick?.title, "TOWER-A TYPICAL FLOOR SHELL PLAN");
+}
+// 11 · a cut-out drawn in one stroke (box + X)
+{
+  const x: Pt[] = [[0, 0], [2, 2], [2, 0], [0, 2], [0, 0], [2, 0], [2, 2], [0, 2]];
+  assert.deepEqual(oneStrokeXBox(x), [[0, 0], [2, 0], [2, 2], [0, 2]]);
+  assert.equal(oneStrokeXBox([[0, 0], [2, 0], [2, 2], [0, 2], [0, 0], [1, 1], [2, 2]]), null);          // a point inside
+  assert.equal(oneStrokeXBox([[0, 0], [2, 0], [2, 2], [0, 2], [0, 0], [2, 2]]), null);                  // one diagonal only
 }
 console.log("layout rules: all checks passed");

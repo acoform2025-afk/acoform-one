@@ -131,6 +131,19 @@ export function outlineFromWalls(walls: { pts: Pt[]; closed: boolean }[], unit: 
 /** Rectangles drawn as a box with an X: pairs of straight lines that are the two diagonals of the same box. */
 /** tol: how far the two diagonals' boxes may differ; loose: hand-drawn crosses (diagonals that stop short of the
  *  corners or overrun them) — matched by centre and size within `loose`, the box is the union of both. */
+/** A box with its X drawn in one stroke (one polyline: the four sides and both diagonals, all points on the corners) → the box. */
+export function oneStrokeXBox(pts: Pt[], closed = false): Pt[] | null {
+  if (pts.length < 6 || pts.length > 10) return null;
+  const x0 = minOf(pts.map((q) => q[0])), y0 = minOf(pts.map((q) => q[1])), x1 = maxOf(pts.map((q) => q[0])), y1 = maxOf(pts.map((q) => q[1]));
+  const W = x1 - x0, H = y1 - y0, tol = 0.03 * Math.min(W, H); if (!(W > 0) || !(H > 0)) return null;
+  const at: number[] = [];                                  // corner of every point: bit 0 = right, bit 1 = top
+  for (const [x, y] of pts) { const r = Math.abs(x - x1) <= tol, l = Math.abs(x - x0) <= tol, t = Math.abs(y - y1) <= tol, b = Math.abs(y - y0) <= tol; if ((!r && !l) || (!t && !b)) return null; at.push((r ? 1 : 0) + (t ? 2 : 0)); }
+  if (closed) at.push(at[0]);
+  const has = new Set<string>(); for (let i = 1; i < at.length; i++) has.add([at[i - 1], at[i]].sort().join(""));
+  // both diagonals (corners 0–3 and 1–2) and at least two of the sides
+  if (!has.has("03") || !has.has("12") || ["01", "02", "13", "23"].filter((k) => has.has(k)).length < 2) return null;
+  return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+}
 export function xMarkedBoxes(lines: { pts: Pt[]; closed: boolean }[], tol: number, loose = 0): Pt[][] {
   const segs = lines.filter((l) => !l.closed && l.pts.length === 2).map((l) => l.pts as [Pt, Pt]);
   const used = new Set<number>(); const out: Pt[][] = [];

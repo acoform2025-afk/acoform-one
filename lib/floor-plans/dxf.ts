@@ -6,7 +6,7 @@ import DxfParser from "dxf-parser";
 import { hexBytes, oleTable } from "./ole-table";
 import polygonClipping, { type MultiPolygon, type Polygon } from "polygon-clipping";
 import { polyArea, polyLength, type DxfAuto, type DxfUnits, type LayerRole, type Pt } from "./calc";
-import { labelledSpaces, nearRings, outlineFromWalls, pairedWallStrips, wallGaps, wallUnion, xMarkedBoxes } from "./geom";
+import { labelledSpaces, nearRings, oneStrokeXBox, outlineFromWalls, pairedWallStrips, wallGaps, wallUnion, xMarkedBoxes } from "./geom";
 import { beamSizeFromLayer, doorWindowKind, isNoiseLayer, isRailLayer, suggestLayerRole, WET_ROOM } from "./layer-rules";
 import { meaningOf, type Dictionary } from "./vocab";
 import { agreedSection, parseSectionMarker, SECTION_LAYER, sectionLevels, type SectionLevels } from "./section-read";
@@ -1410,6 +1410,8 @@ export function dxfAuto(model: DxfModel, rolesIn: Record<string, LayerRole>, uni
         }
       }
     }
+    // box and X in one stroke, on a generic or an opening layer (shell plans: "CUT-OUT" of the legend, lift shafts)
+    for (const p of [...misc, ...of("opening")]) { const b = p.dashed ? null : oneStrokeXBox(p.pts, p.closed); if (!b) continue; const A = (b[2][0] - b[0][0]) * (b[2][1] - b[0][1]) * u2; if (A >= 0.04 && A <= 30) extraOpen.push(b); }
     for (const b of xMarkedBoxes(misc, 0.02 / u)) {
       const w = Math.abs(b[2][0] - b[0][0]) * u, h = Math.abs(b[2][1] - b[0][1]) * u;
       if (w >= 0.4 && h >= 0.4 && w * h >= 0.25 && w * h <= 12) extraOpen.push(b);
@@ -1927,8 +1929,11 @@ export function dxfAuto(model: DxfModel, rolesIn: Record<string, LayerRole>, uni
           s.push(sp2.box); notes.push({ kind: "label-stair", box: sp2.box, text: t.text.trim() });
         }
       }
+      // a stairwell with an open outer side lies in a notch of the outline taken from the walls: it touches the slab on two
+      // sides or more — a staircase of this floor
+      const atEdge = (b: number[]) => { const rings = slab.map((x) => x.p.pts), mx = (b[0] + b[2]) / 2, my = (b[1] + b[3]) / 2; return ([[mx, b[1]], [mx, b[3]], [b[0], my], [b[2], my]] as Pt[]).filter((q) => rings.some((r) => inside(q, r)) || nearRings(q, rings, 0.6 / u)).length >= 2; };
       // a "stair" outside the floor slab (a detail sketch beside the plan) is not a staircase of this floor
-      if (slab.length) s = s.filter((b) => { const c: Pt = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; return slab.some((x) => inside(c, x.p.pts)); });
+      if (slab.length) s = s.filter((b) => { const c: Pt = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; return slab.some((x) => inside(c, x.p.pts)) || (slabFromWalls && atEdge(b)); });
       const meas = measureStairs(src, s, u);
       // two staircases side by side in one stairwell (their flights are within 1.5 m, so they were taken as one): one
       // staircase per "UP" arrow, the flights shared out in order across the climb (each dog-leg keeps its two flights)

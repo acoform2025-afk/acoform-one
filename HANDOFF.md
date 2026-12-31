@@ -254,3 +254,5 @@ returns and repairs.
 - `floorIsland`: a floor plan's own heading ("TYPICAL …") is no longer a detail caption (it removed the walls above it).
 - Take-off screen: shows the selected plan only ("Selected plan / Whole file").
 - PRJ-126 check: both towers 447.6 m wall faces (447.5 m by hand), 3,549 / 3,551 m2.
+- Cut-outs: `oneStrokeXBox` (box + X in one polyline, generic / opening layers). Stairwells with an open outer side sit in a notch of the wall outline: kept when they touch the slab on 2 sides (`atEdge`). PRJ-126: 4 stairs, 90.8 m2 openings per tower, 447.53 m wall faces.
+- Open: two inner staircases are still inside the slab area although a stair allowance is added; beam depth 600 is a default (the plan states B:675H, B:700H).
