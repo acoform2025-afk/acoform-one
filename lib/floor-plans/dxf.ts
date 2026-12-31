@@ -888,7 +888,7 @@ function stairClusters(paths: DxfPath[], u: number): [number, number, number, nu
  * The landing is what is left of the box beside the flights. Units: mm (via u).
  */
 export type StairMeasure = {
-  box: [number, number, number, number]; flights: { width: number; treads: number; tread: number; ang?: number; span?: [number, number] }[]; landingM2: number;   // span: where the flight lies across the climb (drawing units along the tread lines)
+  box: [number, number, number, number]; flights: { width: number; treads: number; tread: number; ang?: number; span?: [number, number]; climb?: [number, number] }[]; landingM2: number;   // span: where the flight lies across the climb (drawing units along the tread lines)
   run?: "x" | "y";            // the flights climb along x or y (across their tread lines)
   landPt?: Pt;               // a point on the mid-landing (drawing units): the landing is at that end of the stairwell
   upPt?: Pt;                 // the "UP" arrow text: the first flight (up from this floor) is on its side
@@ -929,7 +929,7 @@ export function measureStairs(paths: DxfPath[], boxes: [number, number, number, 
             const sp = run.slice(1).map((r2, i) => (r2.off - run[i].off) * mm), tread = sp.reduce((s2, v) => s2 + v, 0) / sp.length;
             const width = run.reduce((s2, r2) => s2 + r2.L, 0) / run.length;
             const s0 = run.reduce((m, r2) => Math.min(m, r2.s0), Infinity), s1 = run.reduce((m, r2) => Math.max(m, r2.s1), -Infinity);
-            flights.push({ width: Math.round(width / 5) * 5, treads: run.length, tread: Math.round(tread / 5) * 5, ang: g[0].ang, span: [s0, s1] });
+            flights.push({ width: Math.round(width / 5) * 5, treads: run.length, tread: Math.round(tread / 5) * 5, ang: g[0].ang, span: [s0, s1], climb: [run[0].off, run[run.length - 1].off] });
             flightArea += (run.length * tread) * width;
           }
           run = [];
@@ -1412,7 +1412,9 @@ export function dxfAuto(model: DxfModel, rolesIn: Record<string, LayerRole>, uni
     }
     // box and X in one stroke, on a generic or an opening layer (shell plans: "CUT-OUT" of the legend, lift shafts)
     for (const p of [...misc, ...of("opening")]) { const b = p.dashed ? null : oneStrokeXBox(p.pts, p.closed); if (!b) continue; const A = (b[2][0] - b[0][0]) * (b[2][1] - b[0][1]) * u2; if (A >= 0.04 && A <= 30) extraOpen.push(b); }
-    for (const b of xMarkedBoxes(misc, 0.02 / u)) {
+    // the two lines of an X on one layer, also when drawn a little unequal (950 against 1120 mm)
+    const byLay = new Map<string, DxfPath[]>(); for (const p of misc) (byLay.get(p.layer) ?? byLay.set(p.layer, []).get(p.layer)!).push(p);
+    for (const b of [...byLay.values()].flatMap((l) => xMarkedBoxes(l, 0.02 / u, 0.1 / u))) {
       const w = Math.abs(b[2][0] - b[0][0]) * u, h = Math.abs(b[2][1] - b[0][1]) * u;
       if (w >= 0.4 && h >= 0.4 && w * h >= 0.25 && w * h <= 12) extraOpen.push(b);
     }
@@ -1977,6 +1979,25 @@ export function dxfAuto(model: DxfModel, rolesIn: Record<string, LayerRole>, uni
           const add = runLen + avgW - (hi - lo);
           nb = run === "x" ? (floorLow ? [b[0], b[1], b[2] + add, b[3]] : [b[0] - add, b[1], b[2], b[3]]) : (floorLow ? [b[0], b[1], b[2], b[3] + add] : [b[0], b[1] - add, b[2], b[3]]);
           m.box = nb;
+        }
+        // a box much longer than the stair (the lobby, ducts or a neighbouring stair's lines came in with it) is cut back to
+        // the flights and the mid-landing: from the first tread at the floor end to the beam / wall behind the landing
+        const cl = m.flights.filter((f) => f.climb).flatMap((f) => (run === "y" ? f.climb! : f.climb!.map((v) => -v)));   // tread lines across y have offset y, across x offset −x
+        if (cl.length && near.length) {
+          const f0 = minOf(cl), f1 = maxOf(cl), w0 = run === "x" ? nb[1] : nb[0], w1 = run === "x" ? nb[3] : nb[2], far = floorLow ? f1 : f0, sg = floorLow ? 1 : -1;
+          let depth = Infinity;
+          for (const r of [...beamRings, ...U.rings]) for (let k = 0; k < r.length; k++) {
+            const p = r[k], q = r[(k + 1) % r.length], pa = run === "x" ? p[0] : p[1], qa = run === "x" ? q[0] : q[1], pw = run === "x" ? p[1] : p[0], qw = run === "x" ? q[1] : q[0];
+            if (Math.abs(pa - qa) > 0.02 / u) continue;
+            const over = Math.min(Math.max(pw, qw), w1) - Math.max(Math.min(pw, qw), w0), d = ((pa + qa) / 2 - far) * sg;
+            if (over >= 0.5 * (w1 - w0) && d >= 0.5 * avgW && d <= 2 * avgW && d < depth) depth = d;
+          }
+          if (!Number.isFinite(depth)) depth = avgW;
+          const c0 = floorLow ? f0 : far - depth, c1 = floorLow ? far + depth : f1, lo2 = run === "x" ? nb[0] : nb[1], hi2 = run === "x" ? nb[2] : nb[3];
+          if (hi2 - lo2 - (c1 - c0) > 0.5 / u && c1 - c0 >= 2 / u) {
+            nb = run === "x" ? [c0, nb[1], c1, nb[3]] : [nb[0], c0, nb[2], c1]; m.box = nb;
+            m.landingM2 = Math.round((w1 - w0) * depth * u2 * 100) / 100;
+          }
         }
         const nlo = run === "x" ? nb[0] : nb[1], nhi = run === "x" ? nb[2] : nb[3], landAt = floorLow ? nhi - 0.1 / u : nlo + 0.1 / u;
         m.landPt = run === "x" ? [landAt, (nb[1] + nb[3]) / 2] : [(nb[0] + nb[2]) / 2, landAt];
