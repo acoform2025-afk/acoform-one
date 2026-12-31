@@ -2022,7 +2022,34 @@ export function dxfAuto(model: DxfModel, rolesIn: Record<string, LayerRole>, uni
       };
     })(),
   };
+  stairWells(res, u2, u);
   return lowWallsFromTags(res, model.texts ?? [], keep, u);
+}
+
+/**
+ * Staircases are formed on their own (allowance or measured flights), so a stairwell is never slab: the part of it inside
+ * the slab outline is reported (stairSlabArea, deducted in the take-off), and an opening drawn in it (the gap between the
+ * flights) or outside the slab altogether is not taken off a second time.
+ */
+function stairWells(res: DxfAuto, u2: number, u: number) {
+  const boxes = (res.stairBoxes ?? []).filter((b) => (b[2] - b[0]) * u >= 1.5 && (b[3] - b[1]) * u >= 1.5);
+  const slabs = res.slabLoops ?? []; if (!boxes.length || !slabs.length) return;
+  const inBox = (r: Pt[], b: number[]) => r.every((q) => q[0] >= b[0] - 0.1 / u && q[0] <= b[2] + 0.1 / u && q[1] >= b[1] - 0.1 / u && q[1] <= b[3] + 0.1 / u);
+  const keep = (res.openingLoops ?? []).filter((r) => !boxes.some((b) => inBox(r, b)));
+  if (keep.length !== (res.openingLoops ?? []).length) {
+    for (const r of (res.openingLoops ?? []).filter((x) => !keep.includes(x))) { res.openingArea -= Math.abs(polyArea(r)) * u2; res.openingPerimeter -= polyLength(r, true) * u; }
+    res.openingArea = Math.max(0, res.openingArea); res.openingPerimeter = Math.max(0, res.openingPerimeter); res.openingLoops = keep;
+  }
+  try {
+    const rect = (b: number[]): Polygon => [[[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]], [b[0], b[1]]]];
+    const all = polygonClipping.union(rect(boxes[0]), ...boxes.slice(1).map(rect));
+    let inn = polygonClipping.intersection(all, slabs.length > 1 ? polygonClipping.union([closeRing(slabs[0])], ...slabs.slice(1).map((r): Polygon => [closeRing(r)])) : [closeRing(slabs[0])]);
+    // walls, and openings that only reach into the well, are taken off the slab on their own
+    const off: Polygon[] = [...(res.wallRings ?? []), ...keep].filter((r) => r.length >= 3).map((r): Polygon => [closeRing(r)]);
+    if (inn.length && off.length) inn = polygonClipping.difference(inn, ...off);
+    const a = inn.reduce((s, poly) => s + poly.reduce((x, r, i) => x + (i ? -1 : 1) * Math.abs(polyArea(r.slice(0, -1) as Pt[])), 0), 0) * u2;
+    if (a >= 0.5) res.stairSlabArea = a;
+  } catch { /* odd outline: left as slab */ }
 }
 
 /**

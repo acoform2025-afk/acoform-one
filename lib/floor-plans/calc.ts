@@ -135,6 +135,7 @@ export type DxfAuto = {
   wallSeparate?: number[];                          // wall outline rings inside a "separate set" area (core cast separately)
   separateWall?: { faces: number; cols: number; colPerimeter: number };   // what was left out of the typical set, m
   wallOpenings?: { ring: number; edge: number; t0: number; t1: number; door: boolean; thk: number }[];   // door / window stretches of wall faces (drawing units along wallRings[ring] edge `edge`)
+  stairSlabArea?: number;                           // m² of the stairwells that lie inside the slab outline (no deck there: the stair has its own form)
   stairCount?: number;                              // staircases found on stair layers
   stairBoxes?: [number, number, number, number][];  // drawing units
   wetRooms?: { label: string; area: number; perimeter: number; box: [number, number, number, number] }[];   // toilets / kitchens / balconies found by their names (m², m)
@@ -342,6 +343,7 @@ export function computeTotals(t: Takeoff, auto?: DxfAuto | null, companyRules?: 
   if (auto) {
     if (auto.slabArea) { slabArea += auto.slabArea; slabPer += auto.slabPerimeter; items.push({ code: code("S"), group: "slab", label: auto.slabFromWalls ? "Slab outline (outer face of walls)" : "Slab outline (DXF layers)", calc: `outline ${n2(auto.slabArea)} m²`, area: auto.slabArea }); }
     if (auto.openingArea) { openArea += auto.openingArea; openPer += auto.openingPerimeter; items.push({ code: code("D"), group: "deduct", label: "Ducts / openings (DXF layers)", calc: `− ${n2(auto.openingArea)} m²`, area: -auto.openingArea }); }
+    if (auto.stairSlabArea && rules.stairs) { openArea += auto.stairSlabArea; items.push({ code: code("D"), group: "deduct", label: "Stairwells inside the slab (counted as staircase)", calc: `− ${n2(auto.stairSlabArea)} m²`, area: -auto.stairSlabArea }); }
     if (auto.wallLineLength) {
       const faces = t.dxf?.wallsDrawn === "centre" ? 2 * auto.wallLineLength : auto.wallLineLength;
       wallCentre += faces / 2; wallFaces += faces; wallArea += faces * H;

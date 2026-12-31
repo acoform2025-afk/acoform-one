@@ -940,6 +940,8 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
                   <g pointerEvents="none">
                     {(auto.slabLoops ?? []).map((l, i) => <polygon key={`as${i}`} points={l.map((q) => frameRef.current!.toPx(q).join(",")).join(" ")} fill="rgba(37,99,235,0.06)" stroke="#2563eb" strokeWidth={1.5 * sw} strokeDasharray={auto.slabFromWalls ? `${6 * sw} ${4 * sw}` : undefined} />)}
                     {(auto.openingLoops ?? []).map((l, i) => <polygon key={`ao${i}`} points={l.map((q) => frameRef.current!.toPx(q).join(",")).join(" ")} fill="rgba(147,51,234,0.15)" stroke="#9333ea" strokeWidth={1.2 * sw} />)}
+                    {(auto.stairBoxes ?? []).map((b, i) => { const p = frameRef.current!.toPx([b[0], b[1]]), q = frameRef.current!.toPx([b[2], b[3]]); const x = Math.min(p[0], q[0]), y = Math.min(p[1], q[1]), w = Math.abs(q[0] - p[0]), h = Math.abs(q[1] - p[1]); return (
+                      <g key={`st${i}`}><rect x={x} y={y} width={w} height={h} fill="rgba(234,88,12,0.16)" stroke="#ea580c" strokeWidth={1.6 * sw} /><text x={x + w / 2} y={y + h / 2} textAnchor="middle" fontSize={12 / k} fill="#9a3412" stroke="#fff" strokeWidth={3 / k} paintOrder="stroke" fontWeight={700}>{`Stair ${i + 1}`}</text></g>); })}
                   </g>
                 ) : null}
                 {isDxf && t.dxf?.region ? (
