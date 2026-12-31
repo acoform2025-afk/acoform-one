@@ -248,3 +248,9 @@ returns and repairs.
 - `lib/floor-plans/saved-run.ts`: the finished result of `runPanels` is kept in storage (`floor-plans` bucket, `<tenant>/results/<render service>/<plan>-<options>.json.gz`) and used while its key is unchanged (plan version, rules, catalogue, project facts, linked structural plan, `ENGINE_STAMP` = hash of the design code, set in next.config). `runPanels(..., { fresh: true })` skips it (training record).
 - One heavy layout at a time (`inLine`), and the parsed drawing is dropped after the result is saved: the free Render server (512 MB) cannot hold two 30 MB drawings.
 - `panels/check-cards.tsx`: the checks at a glance on top of the panel page.
+
+## Choosing the plan (branch plan-focus → test)
+- `shellPlans` / `isShellTitle` (dxf.ts): "TYPICAL FLOOR SHELL PLAN" goes to the nearest plan and is the first choice; its box follows everything built on to the walls. `isGroupOfPlans`: a box round two plans is not listed as a drawing and is flagged in the take-off.
+- `floorIsland`: a floor plan's own heading ("TYPICAL …") is no longer a detail caption (it removed the walls above it).
+- Take-off screen: shows the selected plan only ("Selected plan / Whole file").
+- PRJ-126 check: both towers 447.6 m wall faces (447.5 m by hand), 3,549 / 3,551 m2.

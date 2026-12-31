@@ -1094,7 +1094,9 @@ export function floorIsland(model: DxfModel, roles: Record<string, LayerRole>, u
   // a captioned detail / section / legend ("…示意", "…大样", "…详图", "DETAIL", "SECTION", "LEGEND") drawn next to the plan:
   // the geometry standing over its caption is that detail, never the floor
   const capRe = /示意图?$|大样$|详图$|节点$|做法$|\bdetail\b|\bsection\b|\blegend\b|\btypical\b/i;
-  const capBoxes = (model.texts ?? []).filter((t) => capRe.test(t.text.trim()) && t.text.trim().length <= 40).map((t) => { const w = Math.max(1.5 / u, t.text.trim().length * t.h * 0.6); return [t.x - w, t.y - 0.6 / u, t.x + w, t.y + 6 / u] as [number, number, number, number]; });
+  // … but the floor plan's own heading ("TYPICAL FLOOR SHELL PLAN") is not the caption of a detail: the walls above it stay
+  const floorTitle = (s: string) => /\b(plans?|floors?|lay[- ]?out)\b/i.test(s) && !/\bdetails?\b|\bsection\b|\blegend\b/i.test(s);
+  const capBoxes = (model.texts ?? []).filter((t) => capRe.test(t.text.trim()) && t.text.trim().length <= 40 && !floorTitle(t.text)).map((t) => { const w = Math.max(1.5 / u, t.text.trim().length * t.h * 0.6); return [t.x - w, t.y - 0.6 / u, t.x + w, t.y + 6 / u] as [number, number, number, number]; });
   const inCaption = (b: [number, number, number, number]) => capBoxes.some((c) => b[0] >= c[0] && b[2] <= c[2] && b[1] >= c[1] && b[3] <= c[3]);
   const straight = (p: DxfPath) => { if (p.closed || p.pts.length !== 2) return true; const dx = Math.abs(p.pts[1][0] - p.pts[0][0]), dy = Math.abs(p.pts[1][1] - p.pts[0][1]); return Math.min(dx, dy) <= axisTol * Math.max(dx, dy); };
   type El = { p: DxfPath; box: [number, number, number, number]; strong: boolean; wallA: number; link?: boolean };
@@ -2022,7 +2024,7 @@ export function dxfAuto(model: DxfModel, rolesIn: Record<string, LayerRole>, uni
  * Finds the separate drawings (floor plans, sections…) in a DXF by grouping wall lines that lie close together.
  * Returns their boxes in drawing units, biggest first — the user clicks the typical floor instead of boxing it by hand.
  */
-export type PlanCandidate = { box: [number, number, number, number]; count: number; w: number; h: number; title?: string; score: number; floors?: number; scope?: "formwork" };
+export type PlanCandidate = { box: [number, number, number, number]; count: number; w: number; h: number; title?: string; score: number; floors?: number; scope?: "formwork"; shell?: boolean };
 /** The areas under formwork captions (the row of drawings right under "FOR Alu. Formwork"), as boxes. */
 function formworkCaptionBoxes(texts: DxfText[], boxes: [number, number, number, number][], unitToM: number): [number, number, number, number][] {
   const M = 1 / unitToM, out: [number, number, number, number][] = [];
@@ -2060,9 +2062,52 @@ export function typicalPart<T extends { kind: string; title: string; count: numb
   const ok = parts.filter((q) => q.kind === "plan" && (q.w == null || q.w >= 8) && (q.h == null || q.h >= 8) && !/refuge|service\s*(floor|lvl|level)|transfer/i.test(q.title) && !BAD_TITLE.test(q.title.replace(/(floor|fl\.?|flr)\s*roof\s*slab/gi, "$1 slab")));   // "17TH FLOOR ROOF SLAB" is a floor slab, not the roof
   const multi = ok.filter((q) => (floorsFromTitle(q.title) ?? 1) >= 2);
   const lays = ok.filter((q) => isLayoutTitle(q.title));
-  const pool = multi.length ? multi : lays.length >= 2 ? lays : [];
+  // the drawing made for the formwork ("TYPICAL FLOOR SHELL PLAN") is the one to count, before any structural or architect's layout
+  const shell = ok.filter((q) => isShellTitle(q.title));
+  const pool = shell.length ? shell : multi.length ? multi : lays.length >= 2 ? lays : [];
   if (!pool.length) return null;
   return [...pool].sort((a, b) => (floorsFromTitle(b.title) ?? 1) - (floorsFromTitle(a.title) ?? 1) || (/\bfloor\b/i.test(b.title) ? 1 : 0) - (/\bfloor\b/i.test(a.title) ? 1 : 0) || b.count - a.count)[0];
+}
+/** "TOWER-A TYPICAL FLOOR SHELL PLAN": the plan drawn for the formwork (not the heading of the whole file: "… SHELL PLAN AND CHECKLIST"). */
+export const isShellTitle = (t: string) => /\bshell\s*(floor\s*)?(plan|drawing|dwg|lay[- ]?out)s?\b/i.test(t) && /\bfloors?\b|\btyp(ical)?\b|\blevel\b|\d\s*(st|nd|rd|th)\b/i.test(t) && !/check\s*list|section|elevation|detail|stair|note/i.test(t) && t.trim().length <= 90;
+/** Shell plans of the file: each heading goes to the nearest plan over / under it, however far the heading stands off (two towers' plans hung at different heights over one heading). */
+function shellPlans(model: DxfModel, plans: { box: Box; w: number; h: number }[], roles: Record<string, LayerRole>, unitToM: number): { i: number; box: Box; title: string }[] {
+  const out: { i: number; box: Box; title: string }[] = [];
+  for (const t of model.texts ?? []) {
+    if (!isShellTitle(t.text)) continue;
+    let best = -1, bd = Infinity;
+    plans.forEach((p, i) => {
+      const [x0, y0, x1, y1] = p.box, W = x1 - x0, H = y1 - y0;
+      if (Math.min(p.w, p.h) < 8 || Math.max(p.w, p.h) > 4 * Math.min(p.w, p.h) || t.x < x0 - W * 0.25 || t.x > x1 + W * 0.05) return;
+      const d = t.y < y0 ? y0 - t.y : t.y > y1 ? t.y - y1 : 0;
+      if (d <= 0.6 * H && d < bd) { bd = d; best = i; }
+    });
+    if (best < 0 || out.some((o) => o.i === best)) continue;
+    // the box follows the walls only: take everything built on to them — beams, columns, openings within 1.5 m of each
+    // other, step by step — so a wing with few concrete walls is not cut off
+    const G = 1.5 / unitToM, cells = new Map<string, number[]>(), segs: number[][] = [];
+    for (const p of model.paths) {
+      const r = roles[p.layer] ?? "ignore"; if (r === "ignore") continue;
+      const n = p.closed ? p.pts.length : p.pts.length - 1;
+      for (let k = 0; k < n; k++) {
+        const a = p.pts[k], c = p.pts[(k + 1) % p.pts.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L > 20 / unitToM) continue;   // section / match lines across the sheet
+        const id = segs.push([Math.min(a[0], c[0]), Math.min(a[1], c[1]), Math.max(a[0], c[0]), Math.max(a[1], c[1])]) - 1, st = Math.max(1, Math.ceil(L / G));
+        for (let q = 0; q <= st; q++) { const key = `${Math.floor((a[0] + ((c[0] - a[0]) * q) / st) / G)},${Math.floor((a[1] + ((c[1] - a[1]) * q) / st) / G)}`; const l = cells.get(key); if (l) l.push(id); else cells.set(key, [id]); }
+      }
+    }
+    const [ax0, ay0, ax1, ay1] = plans[best].box, reach = 30 / unitToM, seen = new Set<string>(), stack: string[] = [];
+    for (const [key, ids] of cells) if (ids.some((id) => { const q = segs[id]; return q[0] >= ax0 && q[2] <= ax1 && q[1] >= ay0 && q[3] <= ay1; })) { seen.add(key); stack.push(key); }
+    let b: Box = [...plans[best].box];
+    while (stack.length) {
+      const key = stack.pop()!, [ci, cj] = key.split(",").map(Number);
+      for (const id of cells.get(key)!) { const q = segs[id]; if (q[0] < ax0 - reach || q[1] < ay0 - reach || q[2] > ax1 + reach || q[3] > ay1 + reach) continue; b = [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[2]), Math.max(b[3], q[3])]; }
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const k2 = `${ci + di},${cj + dj}`; if (!seen.has(k2) && cells.has(k2) && Math.abs((ci + di + 0.5) * G - (ax0 + ax1) / 2) < (ax1 - ax0) / 2 + reach && Math.abs((cj + dj + 0.5) * G - (ay0 + ay1) / 2) < (ay1 - ay0) / 2 + reach) { seen.add(k2); stack.push(k2); } }
+    }
+    const pad = 2 / unitToM, others = plans.filter((_, i) => i !== best).map((p) => p.box).filter((o) => boxInter(o, b) < 0.01 * boxArea(o));
+    for (const k of [0, 1, 2, 3] as const) { const g: Box = [...b]; g[k] += k < 2 ? -pad : pad; if (!others.some((o) => boxInter(o, g) > 0)) b = g; }
+    out.push({ i: best, box: b, title: t.text.trim() });
+  }
+  return out;
 }
 /** Title of a drawing: the biggest text inside or just below/above its box that reads like a drawing title. */
 /** Words a drawing title has ("… FLOOR PLAN", "SECTION A-A", "4BHK UNIT", "AREA TABLE") — whole words, so "DRAWING ROOM" is not a "wing". */
@@ -2319,6 +2364,7 @@ export function planCandidates(model: DxfModel, roles: Record<string, LayerRole>
     o.score = o.count * f;
   }
   // drawings the architect marked for the formwork ("FOR Alu. Formwork" over a row of sheets) come first
+  for (const x of shellPlans(model, kept, roles, unitToM)) { const o = kept[x.i]; o.box = x.box; o.w = (x.box[2] - x.box[0]) * unitToM; o.h = (x.box[3] - x.box[1]) * unitToM; o.title = x.title; o.floors = floorsFromTitle(x.title); o.score = max * 20; o.shell = true; }
   const fw = formworkCaptionBoxes(texts, kept.map((o) => o.box), unitToM);
   for (const o of kept) if (fw.some((b) => o.box[0] >= b[0] - 1 && o.box[2] <= b[2] + 1 && o.box[1] >= b[1] - 1 && o.box[3] <= b[3] + 1)) { o.score *= 3; o.scope = "formwork"; }
   return kept.sort((a, b) => b.score - a.score).slice(0, 12);
@@ -2364,6 +2410,12 @@ export function partKind(t: string): PartKind {
 type Box = [number, number, number, number];
 const boxArea = (b: number[]) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
 const boxInter = (a: number[], b: number[]) => boxArea([Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])]);
+
+/** Does this box hold two or more separate plans (side by side, about the same size), so it is a group and not one floor? */
+export function isGroupOfPlans(box: number[], plans: number[][]): boolean {
+  const A = boxArea(box), inn = plans.filter((b) => boxInter(b, box) >= 0.9 * boxArea(b) && boxArea(b) >= 0.12 * A && boxArea(b) < 0.7 * A).sort((a, b) => boxArea(b) - boxArea(a));
+  return inn.some((a, i) => inn.slice(i + 1).some((b) => boxArea(b) >= 0.6 * boxArea(a) && boxInter(a, b) < 0.05 * boxArea(b)));
+}
 
 /** Everything closer than `gap` (drawing units) belongs together. `outside` = line points not inside a named view. */
 export function clusterBoxes(model: DxfModel, gap: number, vBoxes: Box[]): { box: Box; hits: number; outside: number }[] {
@@ -2557,6 +2609,17 @@ export function drawingParts(model: DxfModel, unitToM: number, rolesIn?: Record<
   for (let i = raw.length - 1; i >= 0; i--) {
     const r = raw[i]; if (r.view) continue;
     if (raw.some((o, j) => j !== i && !o.view && boxArea(o.box) > boxArea(r.box) && boxInter(o.box, r.box) >= 0.9 * boxArea(r.box))) raw.splice(i, 1);
+  }
+  // a box round two or more separate floor plans of about the same size (a border, an xref holding both towers) is not a
+  // drawing: counted as one floor it doubles the walls and closes the slab over the open ground between the plans
+  for (let i = raw.length - 1; i >= 0; i--) {
+    const r = raw[i], A = boxArea(r.box);
+    if (isGroupOfPlans(r.box, raw.filter((o, j) => j !== i && boxArea(o.box) < 0.7 * A).map((o) => o.box).filter((b) => cands.some((c) => boxInter(c.box, b) >= 0.6 * boxArea(c.box))))) raw.splice(i, 1);
+  }
+  const shellC = cands.filter((c) => c.shell);
+  for (const c of shellC) {
+    for (let i = raw.length - 1; i >= 0; i--) if (boxInter(raw[i].box, c.box) >= 0.6 * Math.min(boxArea(raw[i].box), boxArea(c.box)) && boxArea(raw[i].box) > 0.3 * boxArea(c.box) && boxArea(raw[i].box) < 3 * boxArea(c.box)) raw.splice(i, 1);
+    raw.push({ box: c.box, hits: c.count, title: c.title });
   }
   const out = raw.map((r) => {
     // a title written inside a neighbouring drawing belongs to that drawing

@@ -23,7 +23,7 @@ import {
   computeTotals, emptyTakeoff, fmtArea, fmtLen, polyArea, shapeMeasure, stairBreakdown, UNIT_TO_M, type StairRow, type ColumnRow,
   type DxfAuto, type DxfUnits, type LayerRole, type Pt, type Shape, type ShapeKind, type Takeoff, type Totals,
 } from "@/lib/floor-plans/calc";
-import { drawingParts, dxfAuto, dxfFrame, drawDxf, drawingSection, floorInfoFromTexts, planCandidates, typicalPart, readDxf, ROLE_COLOR, separateAreas, snapPoints, type DxfModel, type PartKind } from "@/lib/floor-plans/dxf";
+import { drawingParts, dxfAuto, dxfFrame, drawDxf, drawingSection, floorInfoFromTexts, planCandidates, isGroupOfPlans, isShellTitle, typicalPart, readDxf, ROLE_COLOR, separateAreas, snapPoints, type DxfModel, type PartKind } from "@/lib/floor-plans/dxf";
 import { createAllLevelPlans, createLevelPlan, saveTakeoff, setPlanLock } from "../actions";
 import { parseFloorsLabel } from "@/lib/floor-plans/floors-label";
 import { designStair, type StairType } from "@/lib/floor-plans/stair-calc";
@@ -123,6 +123,9 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
   const [hidden, setHidden] = useState<Record<string, boolean>>({});   // layers switched off on screen (still counted)
   const [showText, setShowText] = useState(true);
   const [showNames, setShowNames] = useState(true);
+  // only the counted plan is shown; the rest of the file on request (or while a plan is being chosen / boxed)
+  const [wholeFile, setWholeFile] = useState(false);
+  const [choosing, setChoosing] = useState(false);          // user asked to pick another drawing
   const [full, setFull] = useState(false);
   const [mouse, setMouse] = useState<Pt | null>(null);
   const [partFilter, setPartFilter] = useState<PartKind | "all">("all");
@@ -262,6 +265,7 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan.id]);
 
+  const onlyPlan = !!t.dxf?.region && !wholeFile && !choosing && tool !== "region";
   // DXF lines drawn straight onto a screen-sized canvas so they stay sharp at any zoom
   useEffect(() => {
     if (!isDxf || !size || !t.dxf) return;
@@ -274,6 +278,9 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, r.width, r.height);
       const { k: kk, x: vx, y: vy } = view;
       const ix0 = -vx / kk, iy0 = -vy / kk, ix1 = (r.width - vx) / kk, iy1 = (r.height - vy) / kk;
+      ctx.save();
+      const only = onlyPlan ? t.dxf!.region : null;
+      if (only) { const m = 0.02 * Math.max(only[2] - only[0], only[3] - only[1]); ctx.beginPath(); ctx.rect(vx + (only[0] - m) * kk, vy + (only[1] - m) * kk, (only[2] - only[0] + 2 * m) * kk, (only[3] - only[1] + 2 * m) * kk); ctx.clip(); }
       const roles = t.dxf!.layerRoles;
       const order: LayerRole[] = ["ignore", "slab", "opening", "upstand", "beams", "walls", "columns"];
       // hatched areas first (under the lines): filled in their layer's colour, leaders as thin lines
@@ -324,9 +331,10 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
         }
         ctx.textAlign = "left";
       }
+      ctx.restore();
     });
     return () => cancelAnimationFrame(id);
-  }, [isDxf, size, view, t.dxf, layerVersion, hidden, showText, full]);
+  }, [isDxf, size, view, t.dxf, layerVersion, hidden, showText, full, onlyPlan]);
 
   // re-draw DXF when layer roles change
   useEffect(() => { if (isDxf && t.dxf) drawDxfNow(t.dxf.layerRoles); }, [isDxf, layerVersion, drawDxfNow]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -446,7 +454,6 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
     return () => cancelAnimationFrame(id);
   }, [isDxf, size, regionKey, zoomToSelected]);
   const needPick = !!(isDxf && t.dxf && !t.dxf.region && candidates.length > 1 && !canEdit);
-  const [choosing, setChoosing] = useState(false);          // user asked to pick another drawing
   const [autoNote, setAutoNote] = useState<string | null>(null);
   const [autoSave, setAutoSave] = useState(false);
   // the clarifications still open (levels + measurement) are kept on the plan, so the layout / 3D pages can show
@@ -480,6 +487,15 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
     const area = (b: number[]) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
     return parts.find((q) => { const i = area([Math.max(q.px[0], r[0]), Math.max(q.px[1], r[1]), Math.min(q.px[2], r[2]), Math.min(q.px[3], r[3])]); return i > 0.85 * area(q.px) && i > 0.6 * area(r); }) ?? null;
   }, [t.dxf?.region, parts]);
+  // is the counted area one floor? (a box round two plans doubles the walls) — and is there a plan drawn for the formwork that is not the one counted?
+  const planDoubt = useMemo(() => {
+    const r = t.dxf?.region; if (!r || t.parentPlan) return null;
+    const cover = (b: number[]) => { const i = boxI(b as [number, number, number, number], r); return i / (boxA(b as [number, number, number, number]) + boxA(r) - i || 1); };
+    const shell = parts.find((q) => q.kind === "plan" && isShellTitle(q.title));
+    const inside = isGroupOfPlans(r, candidates.filter((c) => Math.min(c.w, c.h) >= 8).map((c) => c.px));
+    if (shell && cover(shell.px) < 0.5) return { inside, better: shell };
+    return inside ? { inside, better: null } : null;
+  }, [t.dxf?.region, t.parentPlan, parts, candidates]);
   // the whole building — every level read from the level table / section level names, matched to its drawing, with
   // the open questions; what the estimator set by hand (own plans made, questions ticked) is kept across readings
   const readLevels = useCallback((said: { floors?: number; floorMm?: number; slabMm?: number }, typicalPartN?: number): Building | null => {
@@ -568,7 +584,7 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
     if (t.auto?.done || t.dxf.region) return;
     detect(false);
   }, [canEdit, isDxf, t.dxf, t.auto?.done, size, detect, projectPending, waitedProject]);
-  const pickPlan = (c: { px: [number, number, number, number]; floors?: number }) => { setChoosing(false); setAutoNote(null); update((pp) => ({ ...pp, params: c.floors ? { ...pp.params, floors: c.floors } : pp.params, dxf: pp.dxf ? { ...pp.dxf, region: c.px } : pp.dxf })); };
+  const pickPlan = (c: { px: [number, number, number, number]; floors?: number }) => { setChoosing(false); setWholeFile(false); setAutoNote(null); update((pp) => ({ ...pp, params: c.floors ? { ...pp.params, floors: c.floors } : pp.params, dxf: pp.dxf ? { ...pp.dxf, region: c.px } : pp.dxf })); };
   const mpp = t.metersPerPx;
   const codes = useMemo(() => shapeCodes(t.shapes), [t.shapes]);
   const selShape = selected ? t.shapes.find((x) => x.id === selected) ?? null : null;
@@ -822,12 +838,18 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
           {isDxf ? (
             <>
               <span className="mx-1 h-5 w-px bg-graphite-700" />
+              {t.dxf?.region ? (
+                <span className="inline-flex overflow-hidden rounded-md border border-graphite-700 text-xs" role="group" aria-label="What is shown">
+                  <button type="button" aria-pressed={!wholeFile} onClick={() => { setWholeFile(false); setChoosing(false); zoomToSelected(); }} className={cls("px-2 py-1.5", !wholeFile ? "bg-brand-orange text-white" : "text-graphite-300 hover:bg-graphite-800")}>Selected plan</button>
+                  <button type="button" aria-pressed={wholeFile} onClick={() => { setWholeFile(true); if (size) fit(size.w, size.h); }} className={cls("px-2 py-1.5", wholeFile ? "bg-brand-orange text-white" : "text-graphite-300 hover:bg-graphite-800")}>Whole file</button>
+                </span>
+              ) : null}
               <button type="button" onClick={() => setShowText((v) => !v)} title="Show the drawing's texts"
                 className={cls("inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs", showText ? "bg-graphite-700 text-graphite-50" : "text-graphite-400 hover:bg-graphite-800")}><Type className="size-4" />Text</button>
               <button type="button" onClick={() => setShowNames((v) => !v)} title="Outline and name every drawing in the file"
-                className={cls("inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs", showNames ? "bg-graphite-700 text-graphite-50" : "text-graphite-400 hover:bg-graphite-800")}><Tag className="size-4" />Names</button>
+                className={cls("items-center gap-1 rounded-md px-2 py-1.5 text-xs", onlyPlan ? "hidden" : "inline-flex", showNames ? "bg-graphite-700 text-graphite-50" : "text-graphite-400 hover:bg-graphite-800")}><Tag className="size-4" />Names</button>
               {parts.length > 1 ? (
-                <select value="" onChange={(e) => { if (e.target.value === "all") { if (size) fit(size.w, size.h); return; } const pt = parts.find((q) => q.n === Number(e.target.value)); if (pt) fitBox(pt.px); }}
+                <select value="" onChange={(e) => { setWholeFile(true); if (e.target.value === "all") { if (size) fit(size.w, size.h); return; } const pt = parts.find((q) => q.n === Number(e.target.value)); if (pt) fitBox(pt.px); }}
                   className="max-w-[220px] rounded-md border border-graphite-700 bg-graphite-950 px-2 py-1 text-xs text-graphite-100" aria-label="Go to drawing">
                   <option value="">Go to drawing… ({parts.length})</option>
                   <option value="all">Whole file</option>
@@ -862,6 +884,13 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
           onPointerLeave={() => setHover(null)} onDoubleClick={() => { if (tool === "wall" || tool === "beam" || tool === "slab" || tool === "opening" || tool === "loft" || tool === "separate") finishDraft(); }}
           onContextMenu={(e) => e.preventDefault()}
         >
+          {planDoubt && canEdit && !choosing && size ? (
+            <div role="alert" onPointerDown={(e) => e.stopPropagation()} className="absolute left-3 right-3 top-3 z-10 flex flex-wrap items-center gap-2 rounded-md border border-signal-amber bg-graphite-950 px-3 py-2 text-xs text-graphite-100 shadow">
+              <span className="min-w-0 flex-1">{planDoubt.inside ? <b>Two or more separate plans are inside the counted area, so walls are counted twice. </b> : null}{planDoubt.better ? <>This file has a plan drawn for the formwork: <b>{planDoubt.better.title}</b> ({planDoubt.better.w.toFixed(1)} × {planDoubt.better.h.toFixed(1)} m). It is not the one being counted.</> : "Choose one of them."}</span>
+              {planDoubt.better ? <button type="button" onClick={() => pickPlan({ px: planDoubt.better!.px })} className="rounded-md bg-brand-orange px-2.5 py-1.5 font-medium text-white">Count the shell plan</button> : null}
+              <button type="button" onClick={() => { if (size) fit(size.w, size.h); setChoosing(true); }} className="rounded-md border border-graphite-600 px-2.5 py-1.5">Choose a plan</button>
+            </div>
+          ) : null}
           {!size && !loadErr ? <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-graphite-600"><Loader2 className="size-5 animate-spin" />Opening floor plan…</div> : null}
           {loadErr ? <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-signal-red">{loadErr}</div> : null}
           {isDxf ? <canvas ref={viewCanvasRef} className="pointer-events-none absolute left-0 top-0" /> : null}
@@ -885,7 +914,7 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
                     </g>
                   );
                 })}
-                {isDxf && showNames && !choosing && parts.length > 1 ? (
+                {isDxf && showNames && !choosing && !onlyPlan && parts.length > 1 ? (
                   <g>
                     {parts.map((q) => (
                       <g key={`p${q.n}`}>
@@ -1044,12 +1073,12 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
                 return (
                   <li key={q.n} className={cls("flex items-center gap-2 rounded px-1.5 py-1 hover:bg-graphite-800", counted && "bg-signal-green/10 ring-1 ring-signal-green/40")}>
                     <span className="w-6 shrink-0 text-right font-mono text-graphite-500">{q.n}</span>
-                    <button type="button" onClick={() => fitBox(q.px)} className="min-w-0 flex-1 text-left" title="Show this drawing">
+                    <button type="button" onClick={() => { if (!counted) setWholeFile(true); fitBox(q.px); }} className="min-w-0 flex-1 text-left" title="Show this drawing">
                       <span className="block truncate text-graphite-100">{q.title}</span>
                       <span className="block truncate text-[11px] text-graphite-500">{q.kind} · {q.w.toFixed(1)} × {q.h.toFixed(1)} m{q.sub ? ` · ${q.sub}` : ""}</span>
                     </button>
                     {counted ? <span className="text-[11px] text-signal-green">counted</span> : canEdit && (q.kind === "plan" || q.kind === "other") ? (
-                      <button type="button" onClick={() => { setChoosing(false); update((pp) => ({ ...pp, dxf: pp.dxf ? { ...pp.dxf, region: q.px } : pp.dxf })); }}
+                      <button type="button" onClick={() => { setChoosing(false); setWholeFile(false); update((pp) => ({ ...pp, dxf: pp.dxf ? { ...pp.dxf, region: q.px } : pp.dxf })); }}
                         className="shrink-0 rounded border border-graphite-700 px-1.5 py-0.5 text-[11px] text-graphite-200 hover:border-brand-orange">Count this</button>
                     ) : null}
                   </li>

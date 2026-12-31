@@ -10,6 +10,7 @@ import { sectionTypes } from "@/lib/design-engine/sections";
 import { wallPanelNumbers } from "@/lib/floor-plans/zones";
 import { codesInTexts, compareLists } from "@/lib/floor-plans/compare-drawing";
 import { cleanFlats } from "@/lib/floor-plans/flats";
+import { isGroupOfPlans, isShellTitle, typicalPart } from "@/lib/floor-plans/dxf";
 import type { Pt } from "@/lib/floor-plans/calc";
 
 const near = (a: number, b: number, e = 0.02) => assert.ok(Math.abs(a - b) <= e, `${a} should be ${b}`);
@@ -95,5 +96,12 @@ for (const sys of ["acoform", "tierod"] as const) {
   const c = compareLists([{ code: "WP-600-2400", w: 600, h: 2400, qty: 12 }, { code: "DP-500-1200", w: 500, h: 1200, qty: 8 }, { code: "SCB-100x175-1800", w: 275, h: 1800, qty: 2 }, { code: "BB-200-900", w: 200, h: 900, qty: 1 }], found);
   assert.equal(c.same, 2); assert.deepEqual(c.rows.filter((r) => r.status !== "same").map((r) => `${r.code} ${r.list} ${r.drawing}`), ["DP-500-1200 8 7", "BB-200-900 1 0"]);
   assert.deepEqual(cleanFlats("101, 102", "M12 = 102, M3 M4=101, M5=999"), { names: ["101", "102"], moves: { M12: "102", M3: "101", M4: "101" } });
+}
+// 10 · choosing the plan: a box round two plans is not one floor; the formwork's own shell plan comes first
+{
+  assert.ok(isGroupOfPlans([0, 0, 60, 120], [[2, 2, 56, 50], [3, 65, 58, 112]])); assert.ok(!isGroupOfPlans([0, 0, 60, 60], [[2, 2, 56, 56]])); assert.ok(!isGroupOfPlans([0, 0, 60, 120], [[2, 2, 56, 50], [0, 60, 8, 68]]));
+  assert.ok(isShellTitle("TOWER-A TYPICAL FLOOR SHELL PLAN")); assert.ok(!isShellTitle("PRJ-126 TOWER A SHELL PLAN AND CHECKLIST#1")); assert.ok(!isShellTitle("TYPICAL SHELL PLAN DETAIL"));
+  const pick = typicalPart([{ kind: "plan", title: "STR. LAYOUT AT 2ND TO 14TH FLOOR", count: 900, w: 50, h: 50 }, { kind: "plan", title: "TOWER-A TYPICAL FLOOR SHELL PLAN", count: 60, w: 60, h: 54 }]);
+  assert.equal(pick?.title, "TOWER-A TYPICAL FLOOR SHELL PLAN");
 }
 console.log("layout rules: all checks passed");
