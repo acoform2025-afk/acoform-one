@@ -6,7 +6,7 @@ import DxfParser from "dxf-parser";
 import { hexBytes, oleTable } from "./ole-table";
 import polygonClipping, { type MultiPolygon, type Polygon } from "polygon-clipping";
 import { polyArea, polyLength, type DxfAuto, type DxfUnits, type LayerRole, type Pt } from "./calc";
-import { labelledSpaces, nearRings, oneStrokeXBox, outlineFromWalls, pairedWallStrips, wallGaps, wallUnion, xMarkedBoxes } from "./geom";
+import { labelledSpaces, nearRings, oneStrokeXBox, oneStrokeXLoop, outlineFromWalls, pairedWallStrips, wallGaps, wallUnion, xMarkedBoxes } from "./geom";
 import { beamSizeFromLayer, doorWindowKind, isNoiseLayer, isRailLayer, suggestLayerRole, WET_ROOM } from "./layer-rules";
 import { meaningOf, type Dictionary } from "./vocab";
 import { agreedSection, parseSectionMarker, SECTION_LAYER, sectionLevels, type SectionLevels } from "./section-read";
@@ -1412,6 +1412,7 @@ export function dxfAuto(model: DxfModel, rolesIn: Record<string, LayerRole>, uni
     }
     // box and X in one stroke, on a generic or an opening layer (shell plans: "CUT-OUT" of the legend, lift shafts)
     for (const p of [...misc, ...of("opening")]) { const b = p.dashed ? null : oneStrokeXBox(p.pts, p.closed); if (!b) continue; const A = (b[2][0] - b[0][0]) * (b[2][1] - b[0][1]) * u2; if (A >= 0.04 && A <= 30) extraOpen.push(b); }
+    for (const p of [...misc, ...of("opening")]) { const l = p.dashed || oneStrokeXBox(p.pts, p.closed) ? null : oneStrokeXLoop(p.pts); if (!l) continue; const A = Math.abs(polyArea(l)) * u2; if (A >= 0.04 && A <= 30) extraOpen.push(l); }
     // the two lines of an X on one layer, also when drawn a little unequal (950 against 1120 mm)
     const byLay = new Map<string, DxfPath[]>(); for (const p of misc) (byLay.get(p.layer) ?? byLay.set(p.layer, []).get(p.layer)!).push(p);
     for (const b of [...byLay.values()].flatMap((l) => xMarkedBoxes(l, 0.02 / u, 0.1 / u))) {

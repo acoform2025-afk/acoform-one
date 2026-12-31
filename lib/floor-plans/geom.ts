@@ -144,6 +144,21 @@ export function oneStrokeXBox(pts: Pt[], closed = false): Pt[] | null {
   if (!has.has("03") || !has.has("12") || ["01", "02", "13", "23"].filter((k) => has.has(k)).length < 2) return null;
   return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 }
+/** The same for a cut-out that is not a plain box (L-shaped duct): a square-cornered loop that closes, then an X drawn
+ *  between its own corners, all in one stroke → the loop. */
+export function oneStrokeXLoop(pts: Pt[]): Pt[] | null {
+  if (pts.length < 9 || pts.length > 16) return null;
+  const W = maxOf(pts.map((q) => q[0])) - minOf(pts.map((q) => q[0])), H = maxOf(pts.map((q) => q[1])) - minOf(pts.map((q) => q[1])), tol = 0.03 * Math.min(W, H); if (!(tol > 0)) return null;
+  const same = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= tol, skew = (a: Pt, b: Pt) => Math.abs(a[0] - b[0]) > tol && Math.abs(a[1] - b[1]) > tol;
+  let n = 0; for (let i = 1; i < pts.length; i++) { if (skew(pts[i - 1], pts[i])) return null; if (i >= 4 && same(pts[i], pts[0])) { n = i; break; } }
+  if (!n) return null;
+  const loop = pts.slice(0, n), signs = new Set<number>();
+  for (let i = n + 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i]; if (!loop.some((q) => same(q, b))) return null;
+    if (skew(a, b) && Math.abs(a[0] - b[0]) >= 0.7 * W && Math.abs(a[1] - b[1]) >= 0.7 * H) signs.add(Math.sign((b[0] - a[0]) * (b[1] - a[1])));
+  }
+  return signs.size === 2 ? loop : null;
+}
 export function xMarkedBoxes(lines: { pts: Pt[]; closed: boolean }[], tol: number, loose = 0): Pt[][] {
   const segs = lines.filter((l) => !l.closed && l.pts.length === 2).map((l) => l.pts as [Pt, Pt]);
   const used = new Set<number>(); const out: Pt[][] = [];

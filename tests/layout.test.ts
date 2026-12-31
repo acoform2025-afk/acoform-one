@@ -11,7 +11,7 @@ import { wallPanelNumbers } from "@/lib/floor-plans/zones";
 import { codesInTexts, compareLists } from "@/lib/floor-plans/compare-drawing";
 import { cleanFlats } from "@/lib/floor-plans/flats";
 import { isGroupOfPlans, isShellTitle, typicalPart } from "@/lib/floor-plans/dxf";
-import { oneStrokeXBox } from "@/lib/floor-plans/geom";
+import { oneStrokeXBox, oneStrokeXLoop } from "@/lib/floor-plans/geom";
 import type { Pt } from "@/lib/floor-plans/calc";
 
 const near = (a: number, b: number, e = 0.02) => assert.ok(Math.abs(a - b) <= e, `${a} should be ${b}`);
@@ -109,6 +109,9 @@ for (const sys of ["acoform", "tierod"] as const) {
 {
   const x: Pt[] = [[0, 0], [2, 2], [2, 0], [0, 2], [0, 0], [2, 0], [2, 2], [0, 2]];
   assert.deepEqual(oneStrokeXBox(x), [[0, 0], [2, 0], [2, 2], [0, 2]]);
+  const L: [number, number][] = [[2, 2], [0, 2], [0, 0], [1.8, 0], [1.8, 0.8], [2, 0.8], [2, 2]];                             // L-shaped duct, its X in the same stroke
+  assert.deepEqual(oneStrokeXLoop([...L, [0, 0], [1.8, 0], [0, 2]]), L.slice(0, 6));
+  assert.equal(oneStrokeXLoop([...L, [0, 0], [1.8, 0], [1.8, 0.8]]), null);                              // one diagonal only
   assert.equal(oneStrokeXBox([[0, 0], [2, 0], [2, 2], [0, 2], [0, 0], [1, 1], [2, 2]]), null);          // a point inside
   assert.equal(oneStrokeXBox([[0, 0], [2, 0], [2, 2], [0, 2], [0, 0], [2, 2]]), null);                  // one diagonal only
 }
