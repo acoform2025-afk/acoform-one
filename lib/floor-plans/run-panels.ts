@@ -40,6 +40,9 @@ export async function structuralOf(supabase: Supa, t: Takeoff, rules: MeasureRul
   return { auto, unitToM: UNIT_TO_M[ts.dxf.units], name: sp.name };
 }
 
+/** The server answers other requests (and Render's health check, which restarts a server that stays silent for a minute) between the heavy steps. */
+const breathe = () => new Promise<void>((r) => setImmediate(r));
+
 /** Loads a floor plan and runs the panel layout. Returns null when the plan is missing or not measured. */
 export async function runPanels(supabase: Supa, id: string, q: PanelQuery) {
   const { data: plan } = await supabase.from("floor_plans")
@@ -75,10 +78,13 @@ export async function runPanels(supabase: Supa, id: string, q: PanelQuery) {
     } catch { /* no levels */ }
   }
   const structural = t.structural ? await structuralOf(supabase, t, rules, project?.beams) : null;
+  await breathe();
   const inp = panelInputs(t, model, rules, { projectBeams: project?.beams, ...(structural ? { structural: { auto: structural.auto, unitToM: structural.unitToM } } : {}) });
   const o: PanelOptions = { ...opt, clearH: Math.round((t.params.floorHeight - t.params.slabMm / 1000) * 1000), sunkFlat: t.params.sunkSoffit === "flat", faceEdits: t.panelEdits, extCorners: inp.extCorners, upstands: inp.upstands, sunk: inp.sunk, rules: layoutRules, tieH: Number(eng?.tie_spacing_h_mm) || 800, tieV: Number(eng?.tie_spacing_v_mm) || 800, deckLen: 1200, soffitArea: inp.totals.slab_soffit, slabMm: t.params.slabMm, openings: inp.openings, columns: inp.columns, stairSets: inp.stairSets, stairs: inp.stairs };
+  await breathe();
   const zones = buildZones(inp, (catalog ?? []) as unknown as CatPanel[], layoutRules);
   o.zoneDeck = zones.length ? { panels: zones.flatMap((z) => z.panels.map((p) => ({ code: p.code, w: p.w, L: p.L, custom: p.custom }))), specialArea: zones.reduce((a, z) => a + z.specialArea, 0), area: zones.reduce((a, z) => a + z.area, 0), zones: zones.length } : undefined;
+  await breathe();
   const plain = layoutFloor(inp.faces, inp.decks, inp.beams, inp.corners, (catalog ?? []).map((c) => ({ ...c, width_mm: Number(c.width_mm), height_mm: Number(c.height_mm), weight_kg: Number(c.weight_kg), area_sqm: Number(c.area_sqm) })) as CatPanel[], o);
   const { result, done: details } = applyDetails(plain, cleanDetails(t.details));   // sleeves, chamfers, drip grooves
   const lead = Array.isArray(plan.leads) ? plan.leads[0] : plan.leads;
@@ -91,8 +97,17 @@ export async function loadModel(supabase: Supa, plan: { source_kind: string | nu
   if (plan.source_kind !== "dxf" || !plan.file_path) return null;
   const mk = `${plan.tenant_id}/${plan.file_path}/${plan.updated_at}`;   // a re-read drawing (same path) is read again
   if (modelCache.has(mk)) return modelCache.get(mk)!;
+  // several pages of one plan opened together read the drawing once, not each on its own
+  const busy = modelBusy.get(mk); if (busy) return busy;
+  const job = fetchModel(supabase, plan.file_path, mk).finally(() => modelBusy.delete(mk));
+  modelBusy.set(mk, job);
+  return job;
+}
+const modelBusy = new Map<string, Promise<DxfModel | null>>();
+async function fetchModel(supabase: Supa, path: string, mk: string): Promise<DxfModel | null> {
   let model: DxfModel | null = null;
-  const { data: blob } = await supabase.storage.from("floor-plans").download(plan.file_path);
+  const { data: blob } = await supabase.storage.from("floor-plans").download(path);
+  await breathe();
   if (blob) { try { model = readDxf(await dxfTextFromBlob(blob)); } catch { model = null; } }
   if (model) remember(modelCache, mk, model, 2);
   return model;

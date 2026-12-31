@@ -34,10 +34,12 @@ export function wallUnion(polys: Pt[][], holes: Pt[][] = []): { area: number; pe
 /** Is point p inside (or within tol of) any of the rings (even-odd per polygon set)? */
 export function nearRings(p: Pt, rings: Pt[][], tol: number): boolean {
   let inside = false;
+  const px = p[0], py = p[1], e = tol + 1e-9 * (Math.abs(px) + Math.abs(py) + 1);       // only edges whose box comes this near need the exact distance
   for (const r of rings) {
     for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-      const [xi, yi] = r[i], [xj, yj] = r[j];
+      const pi = r[i], pj = r[j], xi = pi[0], yi = pi[1], xj = pj[0], yj = pj[1];
       if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) inside = !inside;
+      if ((xi < px - e && xj < px - e) || (xi > px + e && xj > px + e) || (yi < py - e && yj < py - e) || (yi > py + e && yj > py + e)) continue;
       const dx = xj - xi, dy = yj - yi, L2 = dx * dx + dy * dy;
       const t = L2 ? Math.max(0, Math.min(1, ((p[0] - xi) * dx + (p[1] - yi) * dy) / L2)) : 0;
       if (Math.hypot(p[0] - (xi + t * dx), p[1] - (yi + t * dy)) <= tol) return true;
@@ -228,7 +230,9 @@ export function labelledSpaces(rings: Pt[][], loose: Pt[][], points: Pt[], unitT
     if (done.some((b) => P[0] >= b[0] && P[0] <= b[2] && P[1] >= b[1] && P[1] <= b[3])) continue;
     const x0 = P[0] - R, y0 = P[1] - R, W = Math.ceil((2 * R) / G), H = W;
     const g = new Uint8Array(W * H);
+    const x1 = x0 + W * G, y1 = y0 + H * G;
     const mark = (a: Pt, b: Pt) => {
+      if ((a[0] < x0 - G && b[0] < x0 - G) || (a[0] > x1 + G && b[0] > x1 + G) || (a[1] < y0 - G && b[1] < y0 - G) || (a[1] > y1 + G && b[1] > y1 + G)) return;   // outside this window
       const L = Math.hypot(b[0] - a[0], b[1] - a[1]); const st = Math.max(1, Math.ceil(L / (G / 2)));
       for (let s = 0; s <= st; s++) { const i = Math.floor((a[0] + ((b[0] - a[0]) * s) / st - x0) / G), j = Math.floor((a[1] + ((b[1] - a[1]) * s) / st - y0) / G); if (i >= 0 && j >= 0 && i < W && j < H) g[j * W + i] = 1; }
     };
@@ -259,11 +263,13 @@ export function labelledSpaces(rings: Pt[][], loose: Pt[][], points: Pt[], unitT
     }
     if (open) continue;
     // grow the filled space back by k cells (not into the drawn walls)
-    let reg = seen;
-    for (let s = 0; s < k; s++) {
-      const nx = reg.slice();
-      for (let c = W; c < W * H - W; c++) if (!reg[c] && !g[c] && (reg[c - 1] || reg[c + 1] || reg[c - W] || reg[c + W])) nx[c] = 1;
-      reg = nx;
+    // (ring by ring outwards, only from the cells added last)
+    const reg = seen; let front: number[] = [];
+    for (let c = 0; c < W * H; c++) if (seen[c]) front.push(c);
+    for (let s = 0; s < k && front.length; s++) {
+      const next: number[] = [];
+      for (const q of front) for (const c of [q - 1, q + 1, q - W, q + W]) if (c >= W && c < W * H - W && !reg[c] && !g[c]) { reg[c] = 1; next.push(c); }
+      front = next;
     }
     let cnt = 0, i0 = W, j0 = H, i1 = 0, j1 = 0;
     for (let c = 0; c < W * H; c++) if (reg[c]) { cnt++; const i = c % W, j = (c - i) / W; if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; }
