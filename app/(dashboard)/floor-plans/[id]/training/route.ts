@@ -15,7 +15,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return new Response("Not found", { status: 404 });
   const supabase = await createClient();
-  const r = await runPanels(supabase, id, {});
+  const r = await runPanels(supabase, id, {}, { fresh: true });
   if (!r) return new Response("Floor plan not found", { status: 404 });
   if (r.error || !r.inp || !r.t.dxf) return new Response(r.error ?? "This plan has no drawing to export.", { status: 400 });
   const model = await loadModel(supabase, r.plan);

@@ -7,6 +7,7 @@ import { fmtArea } from "@/lib/floor-plans/calc";
 import { hasPermission } from "@/lib/auth/permissions";
 import { CreateBom } from "./create-bom";
 import { SystemSelect } from "./system-select";
+import { CheckCards } from "./check-cards";
 import { SunkInput } from "./sunk-input";
 import { ColumnSetsInput } from "./column-sets-input";
 import { wallMarks } from "@/lib/design-engine/floor-panels";
@@ -109,9 +110,12 @@ export default async function PanelsPage({ params, searchParams }: { params: Pro
         );
       })()}
 
+      <CheckCards id={id} qs={qs} faces={result.faces} beams={result.beams} floorMm={Math.round((Number(r.t.params.floorHeight) || 3) * 1000)} slabMm={Number(r.t.params.slabMm) || 150} stdHeight={opt.stdHeight} legSet={!!r.layoutRules?.soffitCornerLeg}
+        sunk={{ areas: Math.max(r.inp.sunk.length, r.inp.sunkZones.length), open: r.inp.sunk.filter((x) => !(x.depth > 0)).length }} details={r.t.details?.length ?? 0} flats={r.t.flats?.names ?? []} />
+
       {r.inp.sunk.length || r.inp.sunkZones.length ? <SunkInput planId={id} areas={Math.max(r.inp.sunk.length, r.inp.sunkZones.length)} stated={r.inp.sunkStated} depth={r.t.params.sunkDepthMm} flat={r.t.params.sunkSoffit === "flat"} canEdit={canEditPlan} /> : null}
 
-      <form className="mt-4 flex flex-wrap items-end gap-3 rounded-lg border border-graphite-800 bg-graphite-900 p-3 text-xs">
+      <form id="layout-options" className="mt-4 flex flex-wrap items-end gap-3 rounded-lg border border-graphite-800 bg-graphite-900 p-3 text-xs">
         <label className="flex flex-col gap-1"><span className="uppercase tracking-wide text-graphite-500">Standard wall panel height (mm)</span><input name="h" type="number" defaultValue={opt.stdHeight} className="w-32 rounded border border-graphite-700 bg-graphite-950 px-2 py-1 text-sm text-graphite-100" /></label>
         <label className="flex flex-col gap-1"><span className="uppercase tracking-wide text-graphite-500">Custom panels kg/m²</span><input name="kg" type="number" step="0.1" defaultValue={opt.kgPerM2} className="w-28 rounded border border-graphite-700 bg-graphite-950 px-2 py-1 text-sm text-graphite-100" /></label>
         <label className="flex flex-col gap-1"><span className="uppercase tracking-wide text-graphite-500">Prop spacing (m)</span><input name="prop" type="number" step="0.05" defaultValue={opt.propSpacing} className="w-24 rounded border border-graphite-700 bg-graphite-950 px-2 py-1 text-sm text-graphite-100" /></label>
@@ -179,7 +183,7 @@ export default async function PanelsPage({ params, searchParams }: { params: Pro
         if (!hs.length) return null;
         const bad = hs.filter((x) => !x.ok).length;
         return (
-          <details className="mt-4 rounded-lg border border-graphite-800 bg-graphite-900 p-3" open>
+          <details id="height-check" className="mt-4 rounded-lg border border-graphite-800 bg-graphite-900 p-3" open>
             <summary className="cursor-pointer text-sm font-medium text-graphite-200">Height check — {bad ? <span className="text-signal-red">{bad} line{bad === 1 ? " does" : "s do"} not add up</span> : <span className="text-signal-green">all pieces add up</span>}</summary>
             <p className="mt-1 text-xs text-graphite-400">The pieces of a wall must add up to the floor height ({floorMm} mm), those of a beam to its depth. Red = a gap or a clash on site.</p>
             <table className="mt-2 w-full max-w-3xl text-xs">

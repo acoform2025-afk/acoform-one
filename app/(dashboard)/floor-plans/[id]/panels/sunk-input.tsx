@@ -7,7 +7,7 @@ export function SunkInput({ planId, areas, stated, depth, flat, canEdit }: { pla
   const box = "rounded-md border border-graphite-700 bg-graphite-900 px-2 py-0.5 text-xs text-graphite-100 focus:border-signal-amber focus:outline-none";
   const open = areas - stated.length;
   return (
-    <form action={setPlanSunk} className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-graphite-800 bg-graphite-900 p-3 text-xs text-graphite-300">
+    <form id="sunk-rooms" action={setPlanSunk} className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-graphite-800 bg-graphite-900 p-3 text-xs text-graphite-300">
       <input type="hidden" name="plan" value={planId} />
       <b className="text-graphite-100">Sunk rooms: {areas}</b>
       <span>{stated.length ? `drop on the drawing: ${[...new Set(stated)].join(", ")} mm` : ""}{open > 0 ? `${stated.length ? " · " : ""}${open} without a written drop` : ""}</span>

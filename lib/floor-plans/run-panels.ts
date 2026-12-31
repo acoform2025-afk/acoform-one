@@ -13,6 +13,8 @@ import { layoutFloor, type CatPanel, type PanelOptions } from "@/lib/design-engi
 import { deckZones, layoutZone, type Zone } from "./zones";
 import { loadLayoutRules, rulesForPlan, DEFAULT_LAYOUT_RULES, type LayoutRules } from "@/lib/design-engine/layout-rules";
 
+import { loadSavedRun, runKeyHash, savedRunPath, saveRun } from "./saved-run";
+
 type Supa = Awaited<ReturnType<typeof createClient>>;
 export type PanelQuery = { h?: string; kg?: string; prop?: string };
 
@@ -43,8 +45,13 @@ export async function structuralOf(supabase: Supa, t: Takeoff, rules: MeasureRul
 /** The server answers other requests (and Render's health check, which restarts a server that stays silent for a minute) between the heavy steps. */
 const breathe = () => new Promise<void>((r) => setImmediate(r));
 
-/** Loads a floor plan and runs the panel layout. Returns null when the plan is missing or not measured. */
-export async function runPanels(supabase: Supa, id: string, q: PanelQuery) {
+/** One heavy layout at a time: two big drawings worked out together do not fit in the small server's memory. */
+let line: Promise<unknown> = Promise.resolve();
+function inLine<T>(job: () => Promise<T>): Promise<T> { const r = line.then(job, job); line = r.catch(() => undefined); return r; }
+
+/** Loads a floor plan and runs the panel layout (or takes the saved result, when nothing has changed since). Returns
+ *  null when the plan is missing or not measured. fresh: work it out from the drawing (the training record needs the reader's own frame). */
+export async function runPanels(supabase: Supa, id: string, q: PanelQuery, how: { fresh?: boolean } = {}) {
   const { data: plan } = await supabase.from("floor_plans")
     .select("id, name, source_kind, file_path, takeoff, tenant_id, lead_id, updated_at, leads ( lead_code, project_name, customer_name, company_name )")
     .eq("id", id).maybeSingle();
@@ -64,9 +71,15 @@ export async function runPanels(supabase: Supa, id: string, q: PanelQuery) {
   const rules = await loadRules(supabase);
   // what the project's other drawings state (sections, level list, beam schedule) — used where this drawing says nothing
   const project = await loadProjectFacts(supabase, plan).catch(() => null);
-  const key = JSON.stringify([id, plan.updated_at, t.panelEdits ?? null, t.details ?? null, t.params, plan.file_path, project ? [project.sectionFrom, project.levelsFrom, Object.keys(project.beams).length] : null, q.h ?? "", q.kg ?? "", q.prop ?? "", layoutRules, rules, eng, (catalog ?? []).map((c) => `${c.panel_code}:${c.width_mm}:${c.height_mm}:${c.weight_kg}`).join("|")]);
-  const hit = runCache.get(key);
-  if (hit) return { ...(hit as Computed), plan, lead: Array.isArray(plan.leads) ? plan.leads[0] : plan.leads };
+  const key = JSON.stringify([id, plan.updated_at, t.panelEdits ?? null, t.details ?? null, t.params, plan.file_path, project, await structuralStamp(supabase, t), q.h ?? "", q.kg ?? "", q.prop ?? "", layoutRules, rules, eng, (catalog ?? []).map((c) => `${c.panel_code}:${c.width_mm}:${c.height_mm}:${c.weight_kg}`).join("|")]);
+  const lead = Array.isArray(plan.leads) ? plan.leads[0] : plan.leads;
+  const cached = () => { const c = runCache.get(key) as Computed | undefined; return c && (!how.fresh || c.inp.readFrame) ? { ...c, plan, lead } : null; };
+  const now = cached(); if (now) return now;
+  return inLine(async () => {
+  const mine = cached(); if (mine) return mine;                  // worked out while this page waited in line
+  const hash = runKeyHash(key), path = plan.tenant_id && plan.source_kind === "dxf" ? savedRunPath(plan.tenant_id, id, q) : null;   // picture / hand-measured plans are quick anyway
+  const saved = path && !how.fresh ? await loadSavedRun<Computed>(supabase, path, hash) : null;
+  if (saved) { remember(runCache, key, saved, 3); return { ...saved, plan, lead }; }
   const model = await loadModel(supabase, plan);
   // a plan measured before the whole-building list existed (or never saved since): its levels are read here, unsaved
   if (!t.building && model && t.dxf) {
@@ -87,11 +100,19 @@ export async function runPanels(supabase: Supa, id: string, q: PanelQuery) {
   await breathe();
   const plain = layoutFloor(inp.faces, inp.decks, inp.beams, inp.corners, (catalog ?? []).map((c) => ({ ...c, width_mm: Number(c.width_mm), height_mm: Number(c.height_mm), weight_kg: Number(c.weight_kg), area_sqm: Number(c.area_sqm) })) as CatPanel[], o);
   const { result, done: details } = applyDetails(plain, cleanDetails(t.details));   // sleeves, chamfers, drip grooves
-  const lead = Array.isArray(plan.leads) ? plan.leads[0] : plan.leads;
-  const computed = { t, opt, totals: inp.totals, result, details, shell: inp.shell, error: null, inp, catalog: (catalog ?? []) as unknown as CatPanel[], layoutRules, companySystem: companyRules.system, zones };
+  const computed: Computed = { t, opt, totals: inp.totals, result, details, shell: inp.shell, error: null, inp, catalog: (catalog ?? []) as unknown as CatPanel[], layoutRules, companySystem: companyRules.system, zones };
   remember(runCache, key, computed, 3);
-  return { plan, lead, ...computed };
+  if (path && model) { if (!how.fresh) modelCache.clear(); await saveRun(supabase, path, hash, computed); }   // the drawing itself is not needed any more: give its memory back
+  return { ...computed, plan, lead };
+  });
 }
+/** The linked structural layout as it stands (its version): a change there makes a saved result out of date. */
+async function structuralStamp(supabase: Supa, t: Takeoff): Promise<string | null> {
+  const id = t.structural?.planId; if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const { data } = await supabase.from("floor_plans").select("updated_at, file_path").eq("id", id).maybeSingle();
+  return data ? `${id}:${data.updated_at}:${data.file_path}` : null;
+}
+
 /** The plan's DXF model (cached by path and save time; null for a PDF / picture plan or an unreadable file). */
 export async function loadModel(supabase: Supa, plan: { source_kind: string | null; file_path: string | null; tenant_id: string | null; updated_at: string | null }): Promise<DxfModel | null> {
   if (plan.source_kind !== "dxf" || !plan.file_path) return null;
