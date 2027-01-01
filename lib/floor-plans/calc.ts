@@ -148,6 +148,7 @@ export type DxfAuto = {
   stairsMeasured?: { box: [number, number, number, number]; flights: { width: number; treads: number; tread: number }[]; landingM2: number }[];   // flights read from the tread lines (mm)
   beamRingDepth?: number[];                         // mm, depth of each beam ring
   upstands?: { label: string; h: number; length: number; parapet?: boolean }[];   // upstand / planter walls on the slab: h mm, face length m (both faces)
+  chajja?: { lvl: number; area: number; edge: number; thk: number; box: [number, number, number, number] }[];   // slabs outside the floor at another level: level mm, soffit m², free edges m, thickness mm (0 = not written)
   gapSpan?: number;                                 // openings in wall lines (door / window / passage widths), m
   gapCount?: number;
   gapSoffit?: number;                               // underside of the beams over wall openings (span × wall thickness), m²
@@ -284,7 +285,7 @@ export function computeTotals(t: Takeoff, auto?: DxfAuto | null, companyRules?: 
 
   let slabArea = 0, slabPer = 0, openArea = 0, openPer = 0, wallCentre = 0, wallFaces = 0, wallArea = 0, wallTopDrawn = 0;
   let rectCols = 0, ecH = 0;   // rectangular columns (4 external corners each) × their height, for the EC angles
-  let colCount = 0, colPerimeter = 0, colFoot = 0, colArea = 0, beamArea = 0, loftArea = 0, lintelAuto = 0;
+  let colCount = 0, colPerimeter = 0, colFoot = 0, colArea = 0, beamArea = 0, loftArea = 0, lintelAuto = 0, chajjaArea = 0;
   const sizes = new Map<string, number>();
   const addSize = (wm: number, dm: number, q: number) => {
     const a = Math.round(Math.min(wm, dm) * 1000 / 5) * 5, b = Math.round(Math.max(wm, dm) * 1000 / 5) * 5;
@@ -416,6 +417,11 @@ export function computeTotals(t: Takeoff, auto?: DxfAuto | null, companyRules?: 
       beamArea += a;
       items.push({ code: code("B"), group: "beam", label: "Edge beams at slab edges without a wall (auto)", calc: `${n2(L)} m × ((${n3(dMm / 1000)} − ${n3(slab)}) inside + ${n3(dMm / 1000)} outside)`, area: a });
     }
+    if (auto.chajja?.length) {
+      const by = new Map<string, { n: number; area: number; edge: number; thk: number; lvl: number }>();
+      for (const c of auto.chajja) { const k = `${c.lvl}|${c.thk}`, g = by.get(k) ?? { n: 0, area: 0, edge: 0, thk: c.thk || t.params.slabMm || 125, lvl: c.lvl }; g.n++; g.area += c.area; g.edge += c.edge; by.set(k, g); }
+      for (const g of by.values()) { const a = g.area + (g.edge * g.thk) / 1000; chajjaArea += a; items.push({ code: code("CH"), group: "extra", label: `Chajja ${Math.abs(g.lvl)} ${g.lvl < 0 ? "below" : "above"} floor level (${g.n})`, calc: `soffit ${n2(g.area)} m² + ${n2(g.edge)} m free edges × ${n3(g.thk / 1000)} m`, area: a }); }
+    }
     for (const g of auto.beamSized ?? []) {
       const h = Math.max(0, g.d / 1000 - slab);
       const faces = g.inner != null;
@@ -450,7 +456,7 @@ export function computeTotals(t: Takeoff, auto?: DxfAuto | null, companyRules?: 
     colArea += a;
     items.push({ code: code("C"), group: "column", label: `External corners EC ${rules.ecMm}×${rules.ecMm} — ${rectCols} columns × 4`, calc: `${rectCols * 4} × 2 × ${n3(rules.ecMm / 1000)} m × ${n3(ecH / rectCols)} m`, area: a });
   }
-  let extraArea = 0;
+  let extraArea = chajjaArea;
   for (const b of t.beams) {
     const q = Math.max(0, b.qty || 0); if (!q || b.length_m <= 0) continue;
     const sides = b.sides == null ? 1 : Math.max(0, Math.min(2, Math.round(b.sides)));

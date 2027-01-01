@@ -1465,6 +1465,14 @@ export function dxfAuto(model: DxfModel, rolesIn: Record<string, LayerRole>, uni
   // a size written next to the beam ("B:125X750H", "IVP:100X375H", "B1 230x450") when the layer has none
   // (column sizes written on a column-size layer — "230x450" on "Column_Size" — are not beam sizes)
   const sizeTexts: { t: DxfText; sz: { b: number; d: number } | null }[] = (model.texts ?? []).filter((t) => !/col(u|o)?mn|\bcol\b|cloumn|pier|stub/i.test(t.layer ?? "") && !/^\s*(C|COL|SC)[-_ ]?\d/i.test(t.text)).map((t) => ({ t, sz: beamSizeFromLayer(t.text) })).filter((x) => x.sz);
+  // the depth alone written on the beam ("B:700H", "B:675H@25DN"; shell plans): the width is the drawn one
+  const depthTags = (model.texts ?? []).flatMap((t) => { const m2 = t.text.trim().match(/^B\s*[:=]\s*(\d{3,4})\s*H\b(?!\s*[xX×])/i); return m2 && +m2[1] >= 200 && +m2[1] <= 2000 && (!keep || keep({ layer: "", pts: [[t.x, t.y]], closed: false })) ? [{ x: t.x, y: t.y, d: +m2[1] }] : []; });
+  const depthTagOf = (r: Pt[], wMm: number) => {
+    if (!depthTags.length) return null;
+    const xs = r.map((q) => q[0]), ys = r.map((q) => q[1]), e = 0.06 / u, b = [minOf(xs) - e, minOf(ys) - e, maxOf(xs) + e, maxOf(ys) + e], cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+    const hit = depthTags.filter((t) => t.x >= b[0] && t.x <= b[2] && t.y >= b[1] && t.y <= b[3]).sort((a, c) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(c.x - cx, c.y - cy))[0];
+    return hit && wMm >= 75 && wMm <= 1000 ? { b: Math.round(wMm / 5) * 5, d: hit.d } : null;
+  };
   const projUsed = new Set<string>();     // beam marks sized from another drawing of the project
   const marksMissing = new Set<string>(); // beam marks on this floor that no schedule sizes (and no size is written next to them)
   // a beam schedule (this drawing's own, else the one in another drawing of the project) — every "B12A" label on the
@@ -1543,7 +1551,7 @@ export function dxfAuto(model: DxfModel, rolesIn: Record<string, LayerRole>, uni
   // width of a strip from its area and perimeter (a rectangle L × w: P/2 = L + w, A = L·w) — exact for short pieces too
   const stripWidth = (r: Pt[]) => { const A = Math.abs(polyArea(r)) * u2, h = polyLength(r, true) * u / 2, disc = h * h - 4 * A; return disc >= 0 ? (h - Math.sqrt(disc)) / 2 : (2 * A) / Math.max(1e-9, 2 * h); };
   const labelled: { b: number; d: number }[] = [];
-  for (const [layer, L] of beamLoops) { const lsz = beamSizeFromLayer(layer); for (const r of L) { const wEst = stripWidth(r) * 1000; const sz = lsz ?? sizeNear(r, wEst); if (sz && wEst >= 0.4 * sz.b && wEst <= 1.8 * sz.b) labelled.push(sz); } }
+  for (const [layer, L] of beamLoops) { const lsz = beamSizeFromLayer(layer); for (const r of L) { const wEst = stripWidth(r) * 1000; const sz = lsz ?? depthTagOf(r, wEst) ?? sizeNear(r, wEst); if (sz && wEst >= 0.4 * sz.b && wEst <= 1.8 * sz.b) labelled.push(sz); } }
   // widths drawn again and again (rounded to 25 mm): the beam widths of a framing plan with no sizes written at all
   const widthCount = new Map<number, number>();
   for (const [layer, L] of beamLoops) if (!beamSizeFromLayer(layer)) for (const r of L) { const w = Math.round(stripWidth(r) * 1000 / 25) * 25; if (w >= 150 && w <= 700) widthCount.set(w, (widthCount.get(w) ?? 0) + 1); }
@@ -1604,12 +1612,12 @@ export function dxfAuto(model: DxfModel, rolesIn: Record<string, LayerRole>, uni
   for (const [layer, L] of beamLoops) {
     const lsz = beamSizeFromLayer(layer);
     const pieces: { r: Pt[]; fixed?: { b: number; d: number } }[] = [];
-    for (const r of L) { const sp = lsz || onTreads(r) ? null : splitBySize(r, stripWidth(r) * 1000); if (sp) for (const x of sp) pieces.push({ r: x.ring, fixed: x.sz }); else pieces.push({ r }); }
+    for (const r of L) { const sp = lsz || onTreads(r) || depthTagOf(r, stripWidth(r) * 1000) ? null : splitBySize(r, stripWidth(r) * 1000); if (sp) for (const x of sp) pieces.push({ r: x.ring, fixed: x.sz }); else pieces.push({ r }); }
     for (const { r, fixed } of pieces) {
       if (onTreads(r)) continue;
       // a beam outline is a narrow strip about as wide as the beam (not a room enclosed by chained beam lines)
       const wEst = stripWidth(r) * 1000;
-      let sz = fixed ?? lsz ?? sizeNear(r, wEst);
+      let sz = fixed ?? lsz ?? depthTagOf(r, wEst) ?? sizeNear(r, wEst);
       // only at a width the schedule has: a strip between a beam face and a sunk / cut-out box line is not a beam
       if ((!sz || wEst < 0.4 * sz.b || wEst > 1.8 * sz.b) && framing && wEst >= 150 && wEst <= 700 && widthsOk.some((w) => Math.abs(w - wEst) <= 15)) {
         const bw = widthsOk.reduce((a2, w) => (Math.abs(w - wEst) < Math.abs(a2 - wEst) ? w : a2), widthsOk[0]);
@@ -2045,6 +2053,7 @@ export function dxfAuto(model: DxfModel, rolesIn: Record<string, LayerRole>, uni
     })(),
   };
   stairWells(res, u2, u);
+  levelLayers(res, model, keep, u);
   return lowWallsFromTags(res, model.texts ?? [], keep, u);
 }
 
@@ -2072,6 +2081,68 @@ function stairWells(res: DxfAuto, u2: number, u: number) {
     const a = inn.reduce((s, poly) => s + poly.reduce((x, r, i) => x + (i ? -1 : 1) * Math.abs(polyArea(r.slice(0, -1) as Pt[])), 0), 0) * u2;
     if (a >= 0.5) res.stairSlabArea = a;
   } catch { /* odd outline: left as slab */ }
+}
+
+/**
+ * Shell plans draw every slab that is not at floor level as a closed outline on a layer named by its level ("550DN",
+ * "717.5UP", "100DN"). Outside the floor slab (and touching the floor) it is a chajja: soffit + its free edges × its
+ * thickness. Inside the slab a DN outline is a sunk slab of that depth. Upstands: closed strips with "U:125H" on them.
+ */
+function levelLayers(res: DxfAuto, model: DxfModel, keep: ((p: DxfPath) => boolean) | undefined, u: number) {
+  const u2 = u * u, texts = (model.texts ?? []).filter((t) => !keep || keep({ layer: "", pts: [[t.x, t.y]], closed: false }));
+  const slabs = (res.slabLoops ?? []).filter((r) => r.length >= 3); if (!slabs.length) return;
+  const bb = (r: Pt[]): [number, number, number, number] => [minOf(r.map((q) => q[0])), minOf(r.map((q) => q[1])), maxOf(r.map((q) => q[0])), maxOf(r.map((q) => q[1]))];
+  const solids = [...slabs, ...(res.wallRings ?? []), ...(res.beamRings ?? []), ...(res.columnRings ?? [])].filter((r) => r.length >= 3).map((r) => ({ r, b: bb(r) }));
+  const inAny = (q: Pt, L: { r: Pt[]; b: number[] }[]) => L.some((x) => q[0] >= x.b[0] && q[0] <= x.b[2] && q[1] >= x.b[1] && q[1] <= x.b[3] && inside(q, x.r));
+  const marks: { ring: Pt[]; lvl: number; b: [number, number, number, number] }[] = [];
+  for (const p of model.paths) {
+    const m = p.layer.slice(p.layer.lastIndexOf("$") + 1).trim().match(/^(\d{2,4}(?:\.\d+)?)\s*(?:mm)?\s*(DN|UP)$/i); if (!m || (keep && !keep(p))) continue;
+    let r = p.pts; const f = r[0], l = r[r.length - 1]; const shut = Math.hypot(f[0] - l[0], f[1] - l[1]) <= 0.02 / u;
+    if (!p.closed && !shut) continue;
+    if (shut && r.length > 3) r = r.slice(0, -1);
+    const a = r.length >= 3 ? Math.abs(polyArea(r)) * u2 : 0; if (a < 0.1) continue;
+    marks.push({ ring: r, lvl: (m[2].toUpperCase() === "DN" ? -1 : 1) * Number(m[1]), b: bb(r) });
+  }
+  const rings = marks.map((m) => ({ r: m.ring, b: m.b as number[] }));
+  const chajja: NonNullable<DxfAuto["chajja"]> = [], sunk: NonNullable<DxfAuto["sunk"]> = [];
+  for (const [i, k] of marks.entries()) {
+    // share of the outline standing on the floor slab, on a 10-point grid
+    let n = 0, on = 0, area = 0; const N = 24, sx = (k.b[2] - k.b[0]) / N, sy = (k.b[3] - k.b[1]) / N;
+    for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) { const q: Pt = [k.b[0] + (x + 0.5) * sx, k.b[1] + (y + 0.5) * sy]; if (!inside(q, k.ring)) continue; n++; if (inAny(q, solids)) on++; }
+    if (!n) continue;
+    area = Math.abs(polyArea(k.ring)) * u2;
+    if (on / n >= 0.6) { if (k.lvl < 0) sunk.push({ depth: -k.lvl, perimeter: polyLength(k.ring, true) * u, area, box: k.b }); continue; }
+    // walk the outline: sides against the floor, a wall, a beam or the next chajja are not formed
+    let free = 0, touch = 0; const off = 0.06 / u;
+    for (let e = 0; e < k.ring.length; e++) {
+      const a = k.ring[e], c = k.ring[(e + 1) % k.ring.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L * u < 0.01) continue;
+      const nx = -(c[1] - a[1]) / L, ny = (c[0] - a[0]) / L, st = Math.max(1, Math.ceil((L * u) / 0.1));
+      for (let j = 0; j < st; j++) {
+        const f = (j + 0.5) / st, x = a[0] + (c[0] - a[0]) * f, y = a[1] + (c[1] - a[1]) * f;
+        let o: Pt = [x + nx * off, y + ny * off]; if (inside(o, k.ring)) o = [x - nx * off, y - ny * off];
+        if (inAny(o, solids)) touch += (L * u) / st; else if (!rings.some((q, z) => z !== i && inAny(o, [q]))) free += (L * u) / st;
+      }
+    }
+    if (touch < 0.3) continue;                                            // the legend's sample box
+    // its thickness: the "150THK" nearest the level written for it, else nearest the outline
+    const lv = String(Math.abs(k.lvl)), c: Pt = [(k.b[0] + k.b[2]) / 2, (k.b[1] + k.b[3]) / 2];
+    const near = (q: DxfText) => Math.hypot(Math.max(k.b[0] - q.x, 0, q.x - k.b[2]), Math.max(k.b[1] - q.y, 0, q.y - k.b[3]));
+    const thk = texts.filter((q) => /^\d{2,3}\s*THK$/i.test(q.text.trim()) && texts.some((z) => z !== q && z.text.trim().toUpperCase().startsWith(lv) && /(DN|UP)$/i.test(z.text.trim()) && Math.hypot(z.x - q.x, z.y - q.y) <= 1 / u)).sort((a, d) => near(a) - near(d) || Math.hypot(a.x - c[0], a.y - c[1]) - Math.hypot(d.x - c[0], d.y - c[1]))[0];
+    chajja.push({ lvl: k.lvl, area: area * (1 - on / n), edge: free, thk: thk && near(thk) * u <= 15 ? parseInt(thk.text) : 0, box: k.b });
+  }
+  if (chajja.length) res.chajja = chajja;
+  if (sunk.length && !(res.sunk ?? []).length) res.sunk = sunk;
+  // upstands: closed strips (≤ 400 wide) on the layer that carries the "U:125H" texts
+  const tags = texts.flatMap((t) => { const m = t.text.trim().match(/^U\s*[:=]\s*(\d{2,4})\s*H$/i); return m ? [{ t, h: +m[1] }] : []; });
+  const by = new Map<string, number>();
+  for (const layer of new Set(tags.map((x) => x.t.layer ?? ""))) for (const p of model.paths) {
+    if (p.layer !== layer || !p.closed || p.pts.length < 4 || (keep && !keep(p))) continue;
+    const b = bb(p.pts), w = Math.min(b[2] - b[0], b[3] - b[1]) * u, c: Pt = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; if (w > 0.4 || w < 0.05) continue;
+    const d = (t: DxfText) => Math.hypot(Math.max(b[0] - t.x, 0, t.x - b[2]), Math.max(b[1] - t.y, 0, t.y - b[3])) * 10 + Math.hypot(t.x - c[0], t.y - c[1]) * 0.01;
+    const h = tags.filter((x) => (x.t.layer ?? "") === layer).sort((a, q) => d(a.t) - d(q.t))[0]!.h;
+    by.set(String(h), (by.get(String(h)) ?? 0) + polyLength(p.pts, true) * u);
+  }
+  if (by.size) res.upstands = [...(res.upstands ?? []), ...[...by].map(([h, length]) => ({ label: `${h} mm high (U:${h}H on the drawing)`, h: Number(h), length }))];
 }
 
 /**

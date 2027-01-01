@@ -257,3 +257,8 @@ returns and repairs.
 - Cut-outs: `oneStrokeXBox` (box + X in one polyline, generic / opening layers). Stairwells with an open outer side sit in a notch of the wall outline: kept when they touch the slab on 2 sides (`atEdge`). PRJ-126: 4 stairs, 90.8 m2 openings per tower, 447.53 m wall faces.
 - `stairWells` (dxf.ts): the stairwell part inside the slab outline is deducted (`stairSlabArea`, item "Stairwells inside the slab"), openings drawn in a stairwell are not deducted twice; staircases are drawn orange in the take-off.
 - Open: beam depth 600 is a default (the plan states B:675H, B:700H); chajja (550DN) not measured.
+
+## Levels and beam depths written on shell plans (1 Jan 2027, test)
+- `dxf.ts` `depthTagOf`: "B:700H" inside a beam outline = its depth (width = drawn). PRJ-126: 209 beams, sizes equal the structural beam schedule (B1–B13).
+- `levelLayers`: closed outlines on layers named by a level ("550DN", "717.5UP", "100DN"): outside the slab = chajja (`auto.chajja`, item CH: soffit + free edges × thickness), inside = sunk slab; "U:125H" strips = upstands.
+- PRJ-126 typical floor: Tower A 4,042.70, Tower B 4,044.57 m² (with 4 × 100 m² stair allowance; measured stairs 101.5 m²).
