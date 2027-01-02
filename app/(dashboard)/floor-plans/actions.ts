@@ -147,6 +147,7 @@ export async function saveTakeoff(id: string, takeoff: unknown, totals: unknown,
   { const { data: cur } = await supabase.from("floor_plans").select("takeoff").eq("id", id).maybeSingle();
     const was = (cur?.takeoff as { locked?: unknown } | null)?.locked, now = (takeoff as { locked?: unknown }).locked;
     if (was && now) return { error: "This plan is locked. Unlock it to change the measurements." }; }
+  { const c = (takeoff as { confirmed?: { at: string; by?: string; key: string } | null }).confirmed; if (c && !c.by && profile.full_name) c.by = profile.full_name; }   // who confirmed the drawing
   const patch: { takeoff: never; totals: never; preview_path?: string } = { takeoff: takeoff as never, totals: t.data as never };
   if (previewPath) patch.preview_path = previewPath;
   const { data, error } = await supabase.from("floor_plans").update(patch).eq("id", id).select("id, lead_id");

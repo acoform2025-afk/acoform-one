@@ -12,6 +12,7 @@ import { SunkInput } from "./sunk-input";
 import { ColumnSetsInput } from "./column-sets-input";
 import { wallMarks } from "@/lib/design-engine/floor-panels";
 import { PRESETS, describeLayoutRules } from "@/lib/design-engine/layout-rules";
+import { confirmState } from "@/lib/floor-plans/confirm";
 import { heightMakeup } from "@/lib/design-engine/height-makeup";
 import { minOf, maxOf } from "@/lib/util/minmax";
 
@@ -93,6 +94,7 @@ export default async function PanelsPage({ params, searchParams }: { params: Pro
           <a href={`/floor-plans/${id}/panels/export?${qs}&format=pdf`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-md bg-brand-orange px-3 py-2 text-xs font-medium text-white hover:opacity-90"><Download className="size-3.5" />BOM PDF</a>
         </div>
       </div>
+      {(() => { const c = confirmState(r.t); return c === "no" || c === "changed" ? <p className="mt-3 rounded-lg border border-signal-amber/50 bg-signal-amber/10 px-4 py-3 text-xs text-signal-amber"><b>{c === "no" ? "Drawing not confirmed." : "The drawing changed after it was confirmed."}</b> <Link href={`/floor-plans/${id}#confirm-drawing`} className="underline">Check the plan, walls, heights and beams</Link> before this panel list is used.</p> : null; })()}
       {(() => {
         const open = (r.t.questionsOpen ?? []).length ? r.t.questionsOpen! : (r.t.building?.questions ?? []).filter((q) => !q.done);
         const byTo = (to: string) => open.filter((q) => q.to === to).length;

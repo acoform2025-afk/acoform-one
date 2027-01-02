@@ -1,4 +1,7 @@
 /** Self-check of the wall layout rules. Run: npx tsx tests/layout.test.ts */
+import { confirmKey, confirmState, twinCheck } from "../lib/floor-plans/confirm";
+import { ringRects } from "../lib/floor-plans/dxf";
+import { emptyTakeoff, type Takeoff } from "../lib/floor-plans/calc";
 import assert from "node:assert/strict";
 import { layoutFloor, type Face } from "@/lib/design-engine/floor-panels";
 import { PRESETS } from "@/lib/design-engine/layout-rules";
@@ -115,4 +118,20 @@ for (const sys of ["acoform", "tierod"] as const) {
   assert.equal(oneStrokeXBox([[0, 0], [2, 0], [2, 2], [0, 2], [0, 0], [1, 1], [2, 2]]), null);          // a point inside
   assert.equal(oneStrokeXBox([[0, 0], [2, 0], [2, 2], [0, 2], [0, 0], [2, 2]]), null);                  // one diagonal only
 }
+/* 12. confirm drawing: lapses when a confirmed input changes; twin towers are matched by name and size; chajja strips */
+{
+  const t = { ...emptyTakeoff(), metersPerPx: 0.1, params: { ...emptyTakeoff().params, floorHeight: 3.15, slabMm: 125 }, dxf: { units: "mm", layerRoles: { W: "walls", X: "ignore" }, wallsDrawn: "faces", region: [0, 0, 600, 530] } } as Takeoff;
+  assert.equal(confirmState(t), "no");
+  const ok = { ...t, confirmed: { at: "2027-01-02", key: confirmKey(t) } };
+  assert.equal(confirmState(ok), "yes");
+  assert.equal(confirmState({ ...ok, params: { ...ok.params, slabMm: 150 } }), "changed");
+  assert.equal(confirmState({ ...ok, dxf: { ...ok.dxf!, layerRoles: { W: "ignore", X: "ignore" } } }), "changed");
+  const twin = (area: number, region: number[], name = "PRJ TOWER-B") => twinCheck({ id: "a", name: "PRJ TOWER-A", t, totals: { contact_area: 4000, wall_area: 1350 } }, [{ id: "b", name, totals: { contact_area: area, wall_area: 1350 }, takeoff: { ...t, dxf: { ...t.dxf!, region } } }]);
+  assert.equal(twin(4010, [0, 0, 530, 600]).length, 1);                                                  // turned by 90°: still the twin
+  assert.ok(twin(4010, [0, 0, 530, 600])[0].diffPct < 1 && twin(3900, [0, 0, 600, 530])[0].diffPct > 1);
+  assert.equal(twin(4010, [0, 0, 300, 200])[0].sameSize, false);                                         // same name, other size: wrong drawing picked
+  assert.equal(twin(4010, [0, 0, 600, 530], "PRJ TOWER-A 21ST FLOOR").length, 0);
+  assert.deepEqual(ringRects([[0, 0], [3000, 0], [3000, 500], [500, 500], [500, 2000], [0, 2000]], 0.001), [[500, 3000], [500, 1500]]);   // L-shaped chajja
+}
+
 console.log("layout rules: all checks passed");

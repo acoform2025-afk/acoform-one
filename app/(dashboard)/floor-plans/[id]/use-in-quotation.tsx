@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { FileText, Loader2 } from "lucide-react";
 import { fmtArea, type Totals } from "@/lib/floor-plans/calc";
+import type { ConfirmState } from "@/lib/floor-plans/confirm";
 import { applyPlanArea, attachFloorPlan, type AreaBasis } from "../actions";
 
 export type QuoteOption = {
@@ -17,8 +18,8 @@ const BASIS: { k: AreaBasis; label: string; hint: string }[] = [
   { k: "plan_area", label: "Slab area only", hint: "Slab outline less ducts" },
 ];
 
-export function UseInQuotation({ planId, lead, quotes, totals, dirty, canEdit }: {
-  planId: string; lead: { id: string; label: string } | null; quotes: QuoteOption[]; totals: Totals; dirty: boolean; canEdit: boolean;
+export function UseInQuotation({ planId, lead, quotes, totals, dirty, canEdit, confirmed = "none" }: {
+  planId: string; lead: { id: string; label: string } | null; quotes: QuoteOption[]; totals: Totals; dirty: boolean; canEdit: boolean; confirmed?: ConfirmState;
 }) {
   const [msg, setMsg] = useState<{ ok?: string; error?: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -34,6 +35,7 @@ export function UseInQuotation({ planId, lead, quotes, totals, dirty, canEdit }:
     <section className="rounded-lg border border-brand-orange/40 bg-graphite-900 p-3">
       <h3 className="text-sm font-medium text-graphite-100">Use in quotation</h3>
       <p className="mb-2 mt-0.5 text-[11px] text-graphite-500">Copies the area into a quick quote and prints this plan with its areas on the quotation PDF.</p>
+      {confirmed === "no" || confirmed === "changed" ? <p className="mb-2 rounded border border-signal-amber/30 bg-signal-amber/10 px-2 py-1.5 text-xs text-signal-amber">{confirmed === "no" ? "The drawing is not confirmed yet." : "The drawing changed after it was confirmed."} Check “Confirm drawing” before you quote this area.</p> : null}
       {dirty ? <p className="mb-2 rounded border border-signal-amber/30 bg-signal-amber/10 px-2 py-1.5 text-xs text-signal-amber">Save the measurements first.</p> : null}
       {msg?.error ? <p className="mb-2 rounded border border-signal-red/30 bg-signal-red/10 px-2 py-1.5 text-xs text-signal-red">{msg.error}</p> : null}
       {msg?.ok ? <p className="mb-2 rounded border border-signal-green/30 bg-signal-green/10 px-2 py-1.5 text-xs text-signal-green">{msg.ok}</p> : null}

@@ -10,6 +10,8 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { ScopePanel } from "./scope-panel";
+import { ConfirmPanel, type WallKind } from "./confirm-panel";
+import { confirmKey, confirmState, heightItems, twinCheck, wallLayers, type TwinPlan } from "@/lib/floor-plans/confirm";
 import { BuildingPanel, type SiblingPlan } from "./building-panel";
 import { parseLevelName, readBuilding, type Building } from "@/lib/floor-plans/building";
 import { columnSchedules, columnsAtStorey, dimColumnSchedules, dimGridSchedules, groupColumnSchedules, perimeterByLevel, rowStorey, colPerimeterMm, sizesAtLevel, type ColumnSchedule } from "@/lib/floor-plans/column-schedule";
@@ -90,7 +92,7 @@ function normalise(t: Partial<Takeoff> | null): Takeoff {
   };
 }
 
-export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, designs, rules = DEFAULT_RULES, siblings = [], leadPlans = [], dict = EMPTY_DICT, project = null, projectPending = false }: { plan: PlanProps; tenantId: string; canEdit: boolean; quotes: QuoteOption[]; designs: DesignOption[] | null; rules?: MeasureRules; siblings?: SiblingPlan[]; leadPlans?: { id: string; name: string }[]; dict?: Dictionary; project?: ProjectFacts | null; projectPending?: boolean }) {
+export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, designs, rules = DEFAULT_RULES, siblings = [], leadPlans = [], dict = EMPTY_DICT, project = null, projectPending = false, twinPlans = [] }: { plan: PlanProps; tenantId: string; canEdit: boolean; quotes: QuoteOption[]; designs: DesignOption[] | null; rules?: MeasureRules; siblings?: SiblingPlan[]; leadPlans?: { id: string; name: string }[]; dict?: Dictionary; project?: ProjectFacts | null; twinPlans?: TwinPlan[]; projectPending?: boolean }) {
   const router = useRouter();
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -496,6 +498,24 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
     if (shell && cover(shell.px) < 0.5) return { inside, better: shell };
     return inside ? { inside, better: null } : null;
   }, [t.dxf?.region, t.parentPlan, parts, candidates]);
+  /* ---------- confirm drawing ---------- */
+  const confirm = useMemo(() => {
+    const m = modelRef.current, f = frameRef.current; if (!isDxf || !m || !t.dxf || !size || !t.dxf.region || !f) return null;
+    const r = t.dxf.region, u = UNIT_TO_M[t.dxf.units];
+    const keep = (p: { pts: Pt[] }) => p.pts.every((q) => { const [x, y] = f.toPx(q); return x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]; });
+    return { layers: wallLayers(m, t, u, keep), items: heightItems(m, t, auto, u, project, plan.name, keep) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDxf, size, t.dxf, t.params, t.beams, auto, project]);
+  const twins = useMemo(() => twinCheck({ id: plan.id, name: plan.name, t, totals: totals as unknown as Record<string, unknown> }, twinPlans), [plan.id, plan.name, t, totals, twinPlans]);
+  const confirmed = confirmState(t);
+  const [looking, setLooking] = useState<string | null>(null);
+  const lookAt = (name: string | null) => { setLooking(name); setHidden(name ? Object.fromEntries(layers.filter((l) => l.name !== name).map((l) => [l.name, true])) : {}); };
+  const setWallKind = (name: string, kind: WallKind) => {
+    const role: LayerRole = kind === "rcc" ? "walls" : "ignore";
+    update((p) => p.dxf ? { ...p, dxf: { ...p.dxf, layerRoles: { ...p.dxf.layerRoles, [name]: role }, blockLayers: [...(p.dxf.blockLayers ?? []).filter((x) => x !== name), ...(kind === "block" ? [name] : [])] } } : p);
+    setLayerVersion((v) => v + 1);
+    void teachDrawing({ layers: { [layerKey(name)]: role } });
+  };
   // the whole building — every level read from the level table / section level names, matched to its drawing, with
   // the open questions; what the estimator set by hand (own plans made, questions ticked) is kept across readings
   const readLevels = useCallback((said: { floors?: number; floorMm?: number; slabMm?: number }, typicalPartN?: number): Building | null => {
@@ -1032,6 +1052,19 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
           </div>
         ) : null}
 
+        {isDxf && size && confirm ? (
+          <ConfirmPanel state={confirmed} at={t.confirmed?.at} by={t.confirmed?.by} canEdit={canEdit} busy={saving}
+            planTitle={currentPart?.title ?? current?.title ?? null}
+            planSize={mpp ? `${((t.dxf!.region![2] - t.dxf!.region![0]) * mpp).toFixed(1)} × ${((t.dxf!.region![3] - t.dxf!.region![1]) * mpp).toFixed(1)} m` : ""}
+            planSev={planDoubt ? "gap" : currentPart || current ? "ok" : "check"}
+            planNote={planDoubt?.inside ? "Two or more plans are inside this area" : planDoubt?.better ? "This file also has a shell plan, drawn for the formwork" : currentPart || current ? "" : "No drawing title found for this area"}
+            onPickShell={planDoubt?.better ? () => pickPlan({ px: planDoubt.better!.px }) : undefined}
+            onChoose={() => { if (size) fit(size.w, size.h); setChoosing(true); }}
+            layers={confirm.layers} onLayer={setWallKind} onLook={lookAt} looking={looking}
+            items={confirm.items} onFix={(x) => update((p) => ({ ...p, params: { ...p.params, ...(x.floorMm ? { floorHeight: x.floorMm / 1000 } : {}), ...(x.slabMm ? { slabMm: x.slabMm } : {}) } }))}
+            twins={twins} onConfirm={() => { lookAt(null); update((p) => ({ ...p, confirmed: { at: new Date().toISOString(), key: confirmKey(p) } })); setAutoSave(true); }} />
+        ) : null}
+
         {!isDxf && size ? (() => {
           const checks = takeoffChecks(t, mpp);
           const bad = checks.filter((c) => c.sev === "error").length, warn = checks.filter((c) => c.sev === "warn").length;
@@ -1446,7 +1479,7 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
           {dirty ? <p className="mt-1 text-[11px] text-signal-amber">Save the measurements first.</p> : null}
         </Panel>
 
-        <UseInQuotation planId={plan.id} lead={plan.lead} quotes={quotes} totals={totals} dirty={dirty} canEdit={canEdit} />
+        <UseInQuotation confirmed={confirmed} planId={plan.id} lead={plan.lead} quotes={quotes} totals={totals} dirty={dirty} canEdit={canEdit} />
         {designs ? <SendToDesign planId={plan.id} designs={designs} dirty={dirty} wallSegments={t.shapes.filter((s) => s.kind === "wall").reduce((n, s) => n + Math.max(0, s.pts.length - 1), 0)} /> : null}
       </aside>
     </div>

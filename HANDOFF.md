@@ -262,3 +262,12 @@ returns and repairs.
 - `dxf.ts` `depthTagOf`: "B:700H" inside a beam outline = its depth (width = drawn). PRJ-126: 209 beams, sizes equal the structural beam schedule (B1–B13).
 - `levelLayers`: closed outlines on layers named by a level ("550DN", "717.5UP", "100DN"): outside the slab = chajja (`auto.chajja`, item CH: soffit + free edges × thickness), inside = sunk slab; "U:125H" strips = upstands.
 - PRJ-126 typical floor: Tower A 4,042.70, Tower B 4,044.57 m² (with 4 × 100 m² stair allowance; measured stairs 101.5 m²).
+
+## Confirm drawing, chajja panels, twin towers (2 Jan 2027, branch openings-stairs → test)
+- `lib/floor-plans/confirm.ts` + `[id]/confirm-panel.tsx`: first card on a DXF plan. `takeoff.confirmed {at, by, key}`; `confirmKey` = units, region, counted layer roles, block layers, floor height, slab, beam depth. A change lapses it. Red points must be corrected or ticked. Warnings on "Use in quotation" and the panel page; nothing is blocked. Wall kind (RCC / block / not a wall) goes to the layer role, `dxf.blockLayers` and the company dictionary.
+- `twinCheck`: plans of one lead with different tower letters and the same size (or the same name without the letter); > 1 % = red, per part.
+- Chajja panels: `auto.chajja[].rects / runs` → BOM group `chajja` (CH-w-L soffit, CHE-thk-L edge, PROP-CH).
+- `openWalls` → `auto.wallOpenRings`: walls drawn with one edge open are solid (wall tops, decks, 3D); faces are still the drawn lines. PRJ-126: 33 walls, tops 42.3 → 61.7 m².
+- `zones.ts safeDiff`: a set that breaks polygon-clipping is cut piece by piece with a sub-millimetre nudge. Before, Tower A lost all 44 cut-outs (156 m² deck too much).
+- Quotation 3D (`IsoFigure`): staircases (green, `SheetGeo.stairs3`) and chajjas (light blue).
+- PRJ-126: contact A 4,027.11 / B 4,028.86 m² (stairs 4 × 100 m²); panels A 4,070 / B 4,073 m².
