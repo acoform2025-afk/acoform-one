@@ -20,7 +20,13 @@ const safeDiff = (a: MultiPolygon, ...b: MultiPolygon[]): MultiPolygon => {
   // all cuts in one sweep (much faster than one by one); one by one only if a bad piece breaks the sweep
   try { return cuts.length ? polygonClipping.difference(a, ...cuts) : a; } catch { /* fall back */ }
   let out = a;
-  for (const m of cuts) { try { out = polygonClipping.difference(out, m); } catch { /* skip a bad piece */ } }
+  // a set that breaks the sweep is cut piece by piece, and the piece that breaks it is moved by a fraction of a
+  // millimetre: one awkward outline must never leave all the lifts, stairs and ducts of a floor covered with deck
+  const nudge = (p: Polygon, e: number): Polygon => p.map((r) => r.map(([x, y]) => [x + e, y + e * 0.7] as [number, number])) as Polygon;
+  for (const m of cuts) {
+    try { out = polygonClipping.difference(out, m); continue; } catch { /* piece by piece */ }
+    for (const p of m) for (const e of [0, 0.0003, -0.0005, 0.0011, -0.0017]) { try { out = polygonClipping.difference(out, [e ? nudge(p, e) : p]); break; } catch { /* next nudge */ } }
+  }
   return out;
 };
 

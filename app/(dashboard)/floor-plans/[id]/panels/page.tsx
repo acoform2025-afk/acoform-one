@@ -18,7 +18,7 @@ import { minOf, maxOf } from "@/lib/util/minmax";
 export const metadata = { title: "Panel layout & BOM" };
 export const dynamic = "force-dynamic";
 
-const GROUP: Record<string, string> = { wall: "Wall panels", "wall-top": "Wall top panels", column: "Column panels", filler: "Fillers / specials", end: "Wall ends", corner: "Corners", deck: "Deck panels", beam: "Beam panels", upstand: "Upstand / planter panels", stair: "Staircase panels", drop: "Drop (suspended) formwork — sunk slabs", accessory: "Props & accessories (elaborated)" };
+const GROUP: Record<string, string> = { wall: "Wall panels", "wall-top": "Wall top panels", column: "Column panels", filler: "Fillers / specials", end: "Wall ends", corner: "Corners", deck: "Deck panels", beam: "Beam panels", upstand: "Upstand / planter panels", chajja: "Chajja panels", stair: "Staircase panels", drop: "Drop (suspended) formwork — sunk slabs", accessory: "Props & accessories (elaborated)" };
 const n0 = (v: number) => v.toLocaleString("en-IN", { maximumFractionDigits: 0 });
 const n2 = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 

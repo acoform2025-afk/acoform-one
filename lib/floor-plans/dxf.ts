@@ -2052,6 +2052,7 @@ export function dxfAuto(model: DxfModel, rolesIn: Record<string, LayerRole>, uni
       };
     })(),
   };
+  openWalls(res, u2, u);
   stairWells(res, u2, u);
   levelLayers(res, model, keep, u);
   return lowWallsFromTags(res, model.texts ?? [], keep, u);
@@ -2084,6 +2085,53 @@ function stairWells(res: DxfAuto, u2: number, u: number) {
 }
 
 /**
+ * Walls drawn as one line round the wall with an edge left out (where the next wall or a beam joins): the faces are
+ * counted from the lines, but the wall is solid too — its top is not slab, and decks and the 3D need its body.
+ */
+function openWalls(res: DxfAuto, u2: number, u: number) {
+  const have = (res.wallRings ?? []).filter((r) => r.length >= 3), out: Pt[][] = [];
+  for (const l of res.wallLoose ?? []) {
+    if (l.length < 4 || l.length > 40) continue;
+    const a = l[0], z = l[l.length - 1], r = Math.hypot(a[0] - z[0], a[1] - z[1]) * u < 0.01 ? l.slice(0, -1) : l; if (r.length < 4) continue;
+    const e = r[r.length - 1], dx = Math.abs(r[0][0] - e[0]) * u, dy = Math.abs(r[0][1] - e[1]) * u;
+    if (Math.min(dx, dy) > 0.02 && r.every((q, i) => !i || Math.min(Math.abs(q[0] - r[i - 1][0]), Math.abs(q[1] - r[i - 1][1])) * u < 0.02)) continue;   // a square-cornered wall is closed by a straight edge only
+    const A = Math.abs(polyArea(r)) * u2, P = polyLength(r, true) * u;
+    if (A < 0.05 || A > 12 || (2 * A) / P > 0.5 || (2 * A) / P < 0.03) continue;                                                 // mean thickness 30 … 500 mm: a wall, not a room
+    const c: Pt = [(r[0][0] + r[1][0]) / 2, (r[0][1] + r[1][1]) / 2], n: Pt = [r[1][1] - r[0][1], r[0][0] - r[1][0]], L = Math.hypot(n[0], n[1]) || 1;
+    const inn = [1, -1].map((k): Pt => [c[0] + (k * n[0] * 0.02) / u / L, c[1] + (k * n[1] * 0.02) / u / L]).find((q) => inside(q, r));
+    if (inn && have.some((h) => inside(inn, h))) continue;
+    out.push(r);
+  }
+  if (!out.length) return;
+  res.wallOpenRings = out;
+  try {
+    const un = polygonClipping.union([closeRing(out[0])], ...out.slice(1).map((r): Polygon => [closeRing(r)]));
+    const add = have.length ? polygonClipping.difference(un, ...have.map((r): Polygon => [closeRing(r)])) : un;
+    res.wallTopArea = (res.wallTopArea ?? 0) + add.reduce((s, poly) => s + poly.reduce((x, r, i) => x + (i ? -1 : 1) * Math.abs(polyArea(r.slice(0, -1) as Pt[])), 0), 0) * u2;
+  } catch { /* odd outline: tops as before */ }
+}
+
+/** A square-cornered outline cut into the fewest strips: [width, length] in mm, width ≤ length. */
+export function ringRects(r: Pt[], u: number): [number, number][] {
+  const uniq = (v: number[]) => [...v].sort((a, b) => a - b).filter((x, i, a) => !i || (x - a[i - 1]) * u > 0.01);
+  const X = uniq(r.map((q) => q[0])), Y = uniq(r.map((q) => q[1])), strips = (A: number[], B: number[], at: (a: number, b: number) => Pt) => {
+    // runs along A inside every band of B, equal runs of neighbouring bands joined
+    const out: [number, number, number, number][] = [];
+    for (let j = 0; j + 1 < B.length; j++) {
+      let s = -1;
+      for (let i = 0; i < A.length; i++) {
+        const inn = i + 1 < A.length && inside(at((A[i] + A[i + 1]) / 2, (B[j] + B[j + 1]) / 2), r);
+        if (inn && s < 0) s = i;
+        if (!inn && s >= 0) { const o = out.find((x) => x[0] === A[s] && x[1] === A[i] && x[3] === B[j]); if (o) o[3] = B[j + 1]; else out.push([A[s], A[i], B[j], B[j + 1]]); s = -1; }
+      }
+    }
+    return out;
+  };
+  const h = strips(X, Y, (a, b) => [a, b]), v = strips(Y, X, (a, b) => [b, a]);
+  return (h.length <= v.length ? h : v).map(([a, b, c, d]): [number, number] => { const p = Math.round((b - a) * u * 1000), q = Math.round((d - c) * u * 1000); return p < q ? [p, q] : [q, p]; }).filter((x) => x[0] >= 50);
+}
+
+/**
  * Shell plans draw every slab that is not at floor level as a closed outline on a layer named by its level ("550DN",
  * "717.5UP", "100DN"). Outside the floor slab (and touching the floor) it is a chajja: soffit + its free edges × its
  * thickness. Inside the slab a DN outline is a sunk slab of that depth. Upstands: closed strips with "U:125H" on them.
@@ -2113,22 +2161,31 @@ function levelLayers(res: DxfAuto, model: DxfModel, keep: ((p: DxfPath) => boole
     area = Math.abs(polyArea(k.ring)) * u2;
     if (on / n >= 0.6) { if (k.lvl < 0) sunk.push({ depth: -k.lvl, perimeter: polyLength(k.ring, true) * u, area, box: k.b }); continue; }
     // walk the outline: sides against the floor, a wall, a beam or the next chajja are not formed
-    let free = 0, touch = 0; const off = 0.06 / u;
+    let free = 0, touch = 0; const off = 0.06 / u, runs: number[] = [];
     for (let e = 0; e < k.ring.length; e++) {
       const a = k.ring[e], c = k.ring[(e + 1) % k.ring.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L * u < 0.01) continue;
-      const nx = -(c[1] - a[1]) / L, ny = (c[0] - a[0]) / L, st = Math.max(1, Math.ceil((L * u) / 0.1));
+      const nx = -(c[1] - a[1]) / L, ny = (c[0] - a[0]) / L, st = Math.max(1, Math.ceil((L * u) / 0.1)); let run = 0;
       for (let j = 0; j < st; j++) {
         const f = (j + 0.5) / st, x = a[0] + (c[0] - a[0]) * f, y = a[1] + (c[1] - a[1]) * f;
         let o: Pt = [x + nx * off, y + ny * off]; if (inside(o, k.ring)) o = [x - nx * off, y - ny * off];
-        if (inAny(o, solids)) touch += (L * u) / st; else if (!rings.some((q, z) => z !== i && inAny(o, [q]))) free += (L * u) / st;
+        const step = (L * u) / st, on2 = inAny(o, solids);
+        if (on2) touch += step;
+        if (!on2 && !rings.some((q, z) => z !== i && inAny(o, [q]))) { free += step; run += step; } else if (run) { runs.push(run); run = 0; }
       }
+      if (run) runs.push(run);
     }
     if (touch < 0.3) continue;                                            // the legend's sample box
     // its thickness: the "150THK" nearest the level written for it, else nearest the outline
     const lv = String(Math.abs(k.lvl)), c: Pt = [(k.b[0] + k.b[2]) / 2, (k.b[1] + k.b[3]) / 2];
     const near = (q: DxfText) => Math.hypot(Math.max(k.b[0] - q.x, 0, q.x - k.b[2]), Math.max(k.b[1] - q.y, 0, q.y - k.b[3]));
     const thk = texts.filter((q) => /^\d{2,3}\s*THK$/i.test(q.text.trim()) && texts.some((z) => z !== q && z.text.trim().toUpperCase().startsWith(lv) && /(DN|UP)$/i.test(z.text.trim()) && Math.hypot(z.x - q.x, z.y - q.y) <= 1 / u)).sort((a, d) => near(a) - near(d) || Math.hypot(a.x - c[0], a.y - c[1]) - Math.hypot(d.x - c[0], d.y - c[1]))[0];
-    chajja.push({ lvl: k.lvl, area: area * (1 - on / n), edge: free, thk: thk && near(thk) * u <= 15 ? parseInt(thk.text) : 0, box: k.b });
+    // a small overlap with the floor outline is the beam it is drawn against: the drawn size is the size. The part outside the floor is cut into rectangles (mm) for its soffit panels
+    let out: Pt[][] = [k.ring];
+    try {
+      const near2 = solids.filter((x) => x.b[0] < k.b[2] && x.b[2] > k.b[0] && x.b[1] < k.b[3] && x.b[3] > k.b[1]).map((x): Polygon => [closeRing(x.r)]);
+      if (near2.length && on / n >= 0.25) out = polygonClipping.difference([closeRing(k.ring)], ...near2).map((pl) => pl[0].slice(0, -1) as Pt[]).filter((r) => Math.abs(polyArea(r)) * u2 >= 0.02);
+    } catch { /* odd outline: as drawn */ }
+    chajja.push({ lvl: k.lvl, area: on / n >= 0.25 ? area * (1 - on / n) : area, edge: free, thk: thk && near(thk) * u <= 15 ? parseInt(thk.text) : 0, box: k.b, rings: out, rects: out.flatMap((r) => ringRects(r, u)), runs: runs.filter((v) => v >= 0.05).map((v) => Math.round(v * 1000)) });
   }
   if (chajja.length) res.chajja = chajja;
   if (sunk.length && !(res.sunk ?? []).length) res.sunk = sunk;

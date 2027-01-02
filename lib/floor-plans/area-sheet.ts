@@ -96,6 +96,20 @@ export function sheetSections(t: Takeoff, totals: Totals, auto: DxfAuto | null):
   return out;
 }
 
+/** The flights of every staircase as the 3D picture draws them: read from the tread lines, else a dog-leg stair in the box. */
+function stairs3(auto: DxfAuto): NonNullable<SheetGeo["stairs3"]> {
+  type M = { run?: "x" | "y"; landPt?: Pt; upPt?: Pt; flights: { width: number; treads: number; tread: number; span?: [number, number] }[] };
+  return (auto.stairBoxes ?? []).map((box, i) => {
+    const m = (auto.stairsMeasured as M[] | undefined)?.[i], run = m?.run ?? (box[2] - box[0] >= box[3] - box[1] ? "x" : "y");
+    const a0 = run === "x" ? box[1] : box[0], a1 = run === "x" ? box[3] : box[2], mid = (a0 + a1) / 2;
+    const lm = run === "x" ? (box[0] + box[2]) / 2 : (box[1] + box[3]) / 2;
+    const spans = (m?.flights ?? []).map((f) => f.span).filter((v): v is [number, number] => !!v && Math.abs(v[1] - v[0]) > 0).map((v): [number, number] => [Math.min(...v), Math.max(...v)]).sort((p, q) => p[0] - q[0]);
+    const f = m?.flights[0], up = m?.upPt ? (run === "x" ? m.upPt[1] : m.upPt[0]) : null;
+    return { box, run, landHigh: m?.landPt ? (run === "x" ? m.landPt[0] : m.landPt[1]) > lm : true, ...(up != null && up >= a0 && up <= a1 ? { upHigh: up > mid } : {}),
+      spans: spans.length ? spans : [[a0, a0 + 0.47 * (a1 - a0)], [a1 - 0.47 * (a1 - a0), a1]], steps: f?.treads ?? 9, goingM: f ? (f.treads * f.tread) / 1000 : 0 };
+  });
+}
+
 /** Geometry for the sheet's small drawings (drawing units), from the automatic DXF quantities. */
 export function sheetGeo(auto: DxfAuto | null): SheetGeo | null {
   // a shear-wall building has walls; a column-and-beam frame may have almost none — its columns and beams are the drawing
@@ -105,10 +119,11 @@ export function sheetGeo(auto: DxfAuto | null): SheetGeo | null {
   const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
   return {
     box: [minOf(xs), minOf(ys), maxOf(xs), maxOf(ys)],
-    walls: auto.wallRings ?? [], wallLines: auto.wallLoose ?? [],
+    walls: [...(auto.wallRings ?? []), ...(auto.wallOpenRings ?? [])], wallLines: auto.wallLoose ?? [],
     slab: auto.slabLoops ?? [], ducts: auto.openingLoops ?? [],
     gaps: (auto.gaps ?? []).map((g) => [g.a, g.b] as [Pt, Pt]),
-    stairs: auto.stairBoxes ?? [], columns: auto.columnRings ?? [],
+    stairs: auto.stairBoxes ?? [], columns: auto.columnRings ?? [], stairs3: stairs3(auto),
+    chajjas: (auto.chajja ?? []).flatMap((c) => (c.rings ?? []).map((ring) => ({ ring, lvl: c.lvl, thk: c.thk || 150 }))),
     parapets: auto.parapetRings ?? [], edgeBeams: auto.edgeBeams ?? [],
     beams: auto.beamRings ?? [], beamDepths: auto.beamRingDepth ?? [],
   };

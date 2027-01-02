@@ -17,7 +17,7 @@ export function levelSets(typical: Bom, own: { id: string; name: string; floors:
     const levels = O.map((m) => m.get(code)?.qty ?? 0);
     rows.push({ code, description: src.description, group: src.group, custom: src.custom, kg: src.kg, typical: T.get(code)?.qty ?? 0, levels, full: Math.max(T.get(code)?.qty ?? 0, ...levels) });
   }
-  const ord: Record<string, number> = { wall: 0, "wall-top": 1, column: 2, end: 3, corner: 4, deck: 5, beam: 6, upstand: 7, stair: 8, drop: 9, filler: 10 };
+  const ord: Record<string, number> = { wall: 0, "wall-top": 1, column: 2, end: 3, corner: 4, deck: 5, beam: 6, upstand: 7, chajja: 8, stair: 9, drop: 10, filler: 11 };
   rows.sort((a, b) => (ord[a.group] ?? 20) - (ord[b.group] ?? 20) || b.full - a.full || a.code.localeCompare(b.code));
   const cols: LevelCol[] = own.map((o, i) => {
     let extraPcs = 0, extraKg = 0, idlePcs = 0;

@@ -99,6 +99,31 @@ export function IsoFigure({ geo, H, parapetH, w, h, unitToM = 0.001, slabM = 0.1
   for (const r of geo.columns) prism(r, H, "#fde68a", "#fcd34d", "#f59e0b", "#b45309");
   // beams hang under the slab: from the soffit (H) down by their depth below the slab
   (geo.beams ?? []).forEach((r, i) => { const d = (geo.beamDepths?.[i] ?? 600) / 1000; prism(r, H, "#d6b48a", "#c19a6b", "#a47a4b", "#7c4a1e", Math.max(0, H - Math.max(0.1, d - slabM))); });
+  // staircases: every step a small block from the underside of the flight to its tread, and the landing at mid height
+  const block = (x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, c: [string, string, string, string]) => {
+    const d = (x0 + x1 + y0 + y1) / 2;
+    faces.push({ pts: [iso(x1, y0, z0), iso(x1, y1, z0), iso(x1, y1, z1), iso(x1, y0, z1)], fill: c[1], stroke: c[3], depth: d + 0.001 });
+    faces.push({ pts: [iso(x0, y1, z0), iso(x1, y1, z0), iso(x1, y1, z1), iso(x0, y1, z1)], fill: c[2], stroke: c[3], depth: d + 0.001 });
+    faces.push({ pts: [iso(x0, y0, z1), iso(x1, y0, z1), iso(x1, y1, z1), iso(x0, y1, z1)], fill: c[0], stroke: c[3], depth: d + 0.002 });
+  };
+  const GREEN: [string, string, string, string] = ["#86efac", "#4ade80", "#22c55e", "#15803d"];
+  for (const st of geo.stairs3 ?? []) {
+    const [bx0, by0] = m([st.box[0], st.box[1]]), [bx1, by1] = m([st.box[2], st.box[3]]), X = st.run === "x";
+    const lo = X ? bx0 : by0, hi = X ? bx1 : by1, v0 = X ? by0 : bx0, v1 = X ? by1 : bx1, len = hi - lo;
+    const going = Math.min(len - 0.8, st.goingM > 0 ? st.goingM : len - 0.42 * (v1 - v0)); if (!(going > 0.5)) continue;
+    const top = H + slabM, mid = top / 2, n = Math.max(3, Math.min(20, st.steps)), waist = 0.15;
+    // s = 0 at the floor end, rising towards the landing
+    const at = (s: number) => (st.landHigh ? lo + s : hi - s);
+    const put = (s0: number, s1: number, a: number, b: number, z0: number, z1: number) => { const p = at(s0), q = at(s1), u0 = Math.min(p, q), u1 = Math.max(p, q); if (X) block(u0, a, u1, b, z0, z1, GREEN); else block(a, u0, b, u1, z0, z1, GREEN); };
+    const off = X ? geo.box[1] : geo.box[0], spans = st.spans.map((v): [number, number] => [(v[0] - off) * unitToM, (v[1] - off) * unitToM]);
+    const firstLast = st.upHigh ?? false;                         // the first flight is on the "UP" arrow side
+    spans.forEach((sp, i) => {
+      const first = spans.length === 1 || (firstLast ? i === spans.length - 1 : i === 0), g = going / n, rise = mid / (n + 1);
+      for (let k = 0; k < n; k++) { const z = first ? rise * (k + 1) : top - rise * (k + 1); put(k * g, (k + 1) * g, sp[0], sp[1], Math.max(0, z - rise - waist), z); }
+    });
+    put(going, len, v0, v1, mid - 0.15, mid);
+  }
+  for (const c of geo.chajjas ?? []) { const z1 = c.lvl < 0 ? H + slabM + c.lvl / 1000 : c.lvl / 1000; if (z1 > 0) prism(c.ring, z1, "#e0f2fe", "#bae6fd", "#7dd3fc", "#0369a1", Math.max(0, z1 - c.thk / 1000)); }
   faces.sort((a, b) => a.depth - b.depth);
   const all = faces.flatMap((f) => f.pts);
   if (!all.length) return null;

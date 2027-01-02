@@ -12,7 +12,7 @@ export type PanelLabel = { code: string; desc: string; family: string; w: number
 
 export const LABEL_FAMILY: Record<string, string> = {
   wall: "Wall panel", "wall-top": "Wall top panel", column: "Column panel", end: "Wall end", corner: "Corner", deck: "Deck panel",
-  beam: "Beam panel", upstand: "Upstand panel", stair: "Staircase panel", drop: "Drop formwork", filler: "Filler / special",
+  beam: "Beam panel", upstand: "Upstand panel", chajja: "Chajja panel", stair: "Staircase panel", drop: "Drop formwork", filler: "Filler / special",
 };
 
 export function panelLabels(bom: BomRow[], packs: Pack[], flats?: Map<string, { flat: string; repeat: string }>): PanelLabel[] {

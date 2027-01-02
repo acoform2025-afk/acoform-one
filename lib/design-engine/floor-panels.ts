@@ -34,9 +34,9 @@ export type BeamLayout = { code: string; length: number; b: number; d: number; s
 export type StairRow = { k: "D" | "CPP"; w: number };          // a row of the stair soffit along the slope (mm)
 export type StairPart = { code: string; desc: string; size: string; qty: number };   // per staircase (all its flights)
 export type StairLayout = StairGeo & { slope: number; angle: number; across: Fit; along: number[]; cheekH: number; landing: { l: number; w: number; across: Fit; along: number[] } | null; props: number; closed?: boolean; style?: "india" | "china"; rows?: StairRow[]; parts?: StairPart[] };
-export type PanelOptions = { faceEdits?: Record<string, number[]>; extCorners?: number; upstands?: { h: number; length: number; label: string }[]; sunk?: { depth: number; perimeter: number; area: number }[]; rules?: LayoutRules; zoneDeck?: { panels: { code: string; w: number; L: number; custom: boolean }[]; specialArea: number; area: number; zones: number }; stairs?: StairGeo[]; stairSets?: { code: string; label: string; area: number }[]; tieH?: number; tieV?: number; columns?: ColumnRun[]; clearH?: number; sunkFlat?: boolean; stdHeight: number; kgPerM2: number; propSpacing: number; deckLen: number; soffitArea: number; slabMm: number; endMax?: number; tolerance?: number; openings?: OpeningCut[] };
+export type PanelOptions = { faceEdits?: Record<string, number[]>; extCorners?: number; upstands?: { h: number; length: number; label: string }[]; chajjas?: { lvl: number; thk: number; rects: [number, number][]; runs: number[] }[]; sunk?: { depth: number; perimeter: number; area: number }[]; rules?: LayoutRules; zoneDeck?: { panels: { code: string; w: number; L: number; custom: boolean }[]; specialArea: number; area: number; zones: number }; stairs?: StairGeo[]; stairSets?: { code: string; label: string; area: number }[]; tieH?: number; tieV?: number; columns?: ColumnRun[]; clearH?: number; sunkFlat?: boolean; stdHeight: number; kgPerM2: number; propSpacing: number; deckLen: number; soffitArea: number; slabMm: number; endMax?: number; tolerance?: number; openings?: OpeningCut[] };
 
-export type BomRow = { code: string; description: string; group: "wall" | "wall-top" | "column" | "end" | "corner" | "deck" | "beam" | "upstand" | "stair" | "drop" | "filler" | "accessory"; w: number; h: number; qty: number; area: number; weight: number; custom: boolean; unit?: string; sub?: string; basis?: string; marks?: PanelMark[] };
+export type BomRow = { code: string; description: string; group: "wall" | "wall-top" | "column" | "end" | "corner" | "deck" | "beam" | "upstand" | "chajja" | "stair" | "drop" | "filler" | "accessory"; w: number; h: number; qty: number; area: number; weight: number; custom: boolean; unit?: string; sub?: string; basis?: string; marks?: PanelMark[] };
 export type FaceLayout = { code: string; length: number; height: number; panels: number[]; filler: number; top: number; geo?: FaceGeo; geo3?: FaceGeo & { z0: number }; set?: "column"; end?: boolean; odd?: number[]; ties?: number[]; opposed?: boolean; full?: number; geoFull?: FaceGeo; ic?: [number, number]; sc?: number; noDeck?: boolean; outer?: boolean; drop?: { mm: number; from: number; to: number; strip: boolean; within?: boolean }; opp?: { code: string; thk: number; mm: number; from?: number; to?: number; rev?: boolean }[]; flip?: boolean; codes?: Record<string, string> };   // odd: which of the panels are made to size · ties: tie positions along the face (mm) · full / geoFull: the whole wall face, before the corner legs (ic) are taken off · sc: soffit-corner leg above the panels · drop: the stretch that stands in a sunk room (strip = a bottom strip of that height is laid under the panels; within = the slab over it drops too, so the panels above the strip are that much shorter) · opp: the faces on the other side of this wall (from … to = where along this face, rev = it runs the other way) · flip: seen from the front the panels run from right to left · codes: own codes of panels that carry a detail mark (panel index, + T for the top piece) · end: a wall end closed by a stop-end panel (filler = its width)
 export type PanelResult = {
   bom: BomRow[]; faces: FaceLayout[]; elements: ElementRow[]; columns: ColumnLayout[]; beams: BeamLayout[]; stairs: StairLayout[];
@@ -486,6 +486,22 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
     for (const Lp of [...f.panels, ...(left ? [left] : [])]) add(`UP-${h}-${Lp}`, { code: `UP-${h}-${Lp}`, description: `Upstand / planter panel ${h} × ${Lp} (${up.label})`, group: "upstand", w: h, h: Lp, custom: true }, 1);
   }
 
+  // ---- chajjas (slabs outside the floor at another level): soffit panels across the projection, 1200 long, and an edge
+  // panel as high as the chajja is thick along every free edge; a prop every 1.2 m along each strip
+  let chProps = 0;
+  for (const c of o.chajjas ?? []) {
+    const cut = (run: number, L: number[]) => { const f = fillRun(run, L), left = f.left < tol ? 0 : Math.round(f.left / 5) * 5; if (!left) return f.panels; if (left >= 200 || !f.panels.length) return [...f.panels, left]; const s = f.panels[f.panels.length - 1] + left, a = Math.ceil(s / 10) * 5; return [...f.panels.slice(0, -1), a, Math.round((s - a) / 5) * 5]; };   // no slivers: the last panel and a small rest become two equal pieces
+    for (const [pw, len] of c.rects) {
+      for (const w of pw <= 600 ? [Math.round(pw / 5) * 5] : cut(pw, [600, 500, 400, 300, 200])) for (const Lp of cut(len, [1200, 900, 600, 300])) {
+        const std = Lp === 1200 && [600, 500, 400, 300, 200].includes(w);
+        add(`CH-${w}-${Lp}`, { code: `CH-${w}-${Lp}`, description: `Chajja soffit panel ${w} × ${Lp}`, group: "chajja", w, h: Lp, custom: !std }, 1);
+      }
+      chProps += (Math.ceil(len / 1200) + 1) * Math.max(1, Math.ceil(pw / 1200));
+    }
+    const h = Math.round(c.thk);
+    for (const run of c.runs) for (const Lp of cut(run, [1200, 900, 600, 300])) add(`CHE-${h}-${Lp}`, { code: `CHE-${h}-${Lp}`, description: `Chajja edge panel ${h} × ${Lp} (free edge)`, group: "chajja", w: h, h: Lp, custom: true }, 1);
+  }
+
   // ---- beams: length made up of 1200/900/600/300 panels (+ filler); 2 sides and a bottom for drawn beams; beam props
   const BEAM_LEN = [1200, 900, 600, 300];
   let beamProps = 0, lcHeads = 0;
@@ -785,6 +801,8 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
 
   if (dropTube > 0) acc("FT-DROP", "Kicker & edges", "FT-50x50", "Square tube for drop forms (hung across the sunk slab)", Math.ceil(dropTube * 1.1 * 10) / 10, 2.1, `sunk slab edges ${dropTube.toFixed(1)} m + 10 %`, "m");
 
+  if (chProps) acc("CHPROP", "Deck support", "PROP-CH", "Prop under the chajjas", chProps, 14, "every 1.2 m along each chajja strip + 1");
+
   // 5 · safety & site
   if (outer > 0) {
     const br = Math.ceil(outer / 1.5);
@@ -810,7 +828,7 @@ export function layoutFloor(faces: Face[], decks: DeckPoly[], beams: BeamRun[], 
   }
 
   if (ends) warnings.push(`${ends} short faces (≤ ${endMax} mm) treated as wall ends (stop-ends).`);
-  const order: BomRow["group"][] = ["wall", "wall-top", "filler", "end", "corner", "column", "beam", "upstand", "deck", "stair", "drop", "accessory"];
+  const order: BomRow["group"][] = ["wall", "wall-top", "filler", "end", "corner", "column", "beam", "upstand", "deck", "chajja", "stair", "drop", "accessory"];
   const SUBS = ["Deck support", "Joints", "Ties", "Wall alignment", "Kicker & edges", "Columns & beams", "Staircase", "Safety", "Tools & consumables"];
   // weights of made-to-size pieces (and items without a catalogue weight) from the ACOFORM standard sections in Al 6061
   for (const r of byCode.values()) {

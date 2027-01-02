@@ -96,6 +96,7 @@ export type Takeoff = {
   questionsOpen?: { id: string; to: string; text: string }[];   // the clarifications still open (levels + measurement), kept for the layout / 3D pages
   structural?: { planId: string; name?: string; dx: number; dy: number; scale: number; auto?: boolean };   // the structural layout (another plan of the lead) merged into this floor
   parentPlan?: string;                  // this plan is one level's own plan, made from that typical plan
+  confirmed?: { at: string; by?: string; key: string } | null;   // "Confirm drawing": what the plan was confirmed with (lib/floor-plans/confirm.ts)
   locked?: { at: string };                // model locked: measurements cannot be changed until it is unlocked
   panelEdits?: Record<string, number[]>;   // wall faces laid out by hand: face code → panel widths (replace the automatic layout)
   details?: import("@/lib/design-engine/details").DetailMark[];   // sleeves, chamfers, drip grooves marked on wall faces / beams
@@ -104,6 +105,7 @@ export type Takeoff = {
   dxf?: { units: DxfUnits; layerRoles: Record<string, LayerRole>; wallsDrawn: "faces" | "centre"; region?: [number, number, number, number] | null;
     excludeM?: [number, number, number, number][];   // boxes (plan metres) the user marked "not part of this floor"
     includeM?: [number, number, number, number][];   // boxes (plan metres) the user marked "part of this floor"
+    blockLayers?: string[];   // wall layers the user said are block / brick work (not formed)
     approved?: { at: string; by?: string; fp: Record<string, number | string> } | null;   // the reading the user approved (its fingerprint); later reads are compared with it
   };
 };
@@ -129,6 +131,7 @@ export type DxfAuto = {
   slabLoops?: Pt[][];                               // slab outlines used (drawing units) — for deck layout / display
   openingLoops?: Pt[][];                            // duct / lift cut-outs used (drawing units)
   wallRings?: Pt[][];                               // merged wall outlines (drawing units) — every edge is a wall face
+  wallOpenRings?: Pt[][];                           // walls drawn with one edge left open: their outline closed (solid wall for tops, decks and 3D; the faces are the drawn lines in wallLoose)
   wallLoose?: Pt[][];                               // wall lines not part of an outline (drawing units)
   columnWallEdges?: string[];                       // "ring:edge" of wall faces drawn on column layers (lift cores, shear walls)
   sunk?: { depth: number; perimeter: number; area: number; box?: [number, number, number, number] }[];   // sunk slab outlines: drop depth mm, edge m, area m², where (drawing units)
@@ -148,7 +151,7 @@ export type DxfAuto = {
   stairsMeasured?: { box: [number, number, number, number]; flights: { width: number; treads: number; tread: number }[]; landingM2: number }[];   // flights read from the tread lines (mm)
   beamRingDepth?: number[];                         // mm, depth of each beam ring
   upstands?: { label: string; h: number; length: number; parapet?: boolean }[];   // upstand / planter walls on the slab: h mm, face length m (both faces)
-  chajja?: { lvl: number; area: number; edge: number; thk: number; box: [number, number, number, number] }[];   // slabs outside the floor at another level: level mm, soffit m², free edges m, thickness mm (0 = not written)
+  chajja?: { lvl: number; area: number; edge: number; thk: number; box: [number, number, number, number]; rings?: Pt[][]; rects?: [number, number][]; runs?: number[] }[];   // slabs outside the floor at another level: level mm, soffit m², free edges m, thickness mm (0 = not written)
   gapSpan?: number;                                 // openings in wall lines (door / window / passage widths), m
   gapCount?: number;
   gapSoffit?: number;                               // underside of the beams over wall openings (span × wall thickness), m²

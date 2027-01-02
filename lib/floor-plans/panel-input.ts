@@ -351,7 +351,7 @@ export function panelInputs(t: Takeoff, model: DxfModel | null, rules: MeasureRu
 
   // inputs for the deck zones (installation drawing): walls and beams over openings in metres
   let zoneWalls: Pt[][] = [];
-  if (auto?.wallRings?.length && frame) zoneWalls = auto.wallRings.map((r) => r.map((q) => toM(frame!.toPx(q))));
+  if (auto?.wallRings?.length && frame) zoneWalls = [...auto.wallRings, ...(auto.wallOpenRings ?? [])].map((r) => r.map((q) => toM(frame!.toPx(q))));
   else if (mpp > 0) {
     const rects: Pt[][] = [];
     for (const s of g.shapes.filter((x) => x.kind === "wall")) {
@@ -465,5 +465,5 @@ export function panelInputs(t: Takeoff, model: DxfModel | null, rules: MeasureRu
       if (!on.length) { F.outer = true; F.noDeck = true; } else if (on.every((d) => d.holes.some((h) => inRingsM(q, [h])))) F.noDeck = true;
     }
   }
-  return { faces, decks, beams, corners, extCorners, upstands: auto?.upstands ?? [], openings, columns, totals, shell: g, stairSets, stairs, zoneWalls, zoneGaps, zoneBeams, zoneCols, zoneBeam3, zoneStairs, zoneStairOrient, zoneOpenings, zoneArch: archItems, sunk, sunkZones, sunkStated: (auto?.sunk ?? []).filter((x) => x.depth > 0).map((x) => x.depth), readNotes, readFrame };
+  return { faces, decks, beams, corners, extCorners, upstands: auto?.upstands ?? [], chajjas: (auto?.chajja ?? []).map((c) => ({ lvl: c.lvl, thk: c.thk || t.params.slabMm, rects: c.rects ?? [], runs: c.runs ?? [] })), openings, columns, totals, shell: g, stairSets, stairs, zoneWalls, zoneGaps, zoneBeams, zoneCols, zoneBeam3, zoneStairs, zoneStairOrient, zoneOpenings, zoneArch: archItems, sunk, sunkZones, sunkStated: (auto?.sunk ?? []).filter((x) => x.depth > 0).map((x) => x.depth), readNotes, readFrame };
 }
