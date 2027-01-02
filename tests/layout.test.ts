@@ -1,7 +1,8 @@
 /** Self-check of the wall layout rules. Run: npx tsx tests/layout.test.ts */
+import { outlineBoxes, paintOrder } from "../lib/pdf/floor-solids";
 import { confirmKey, confirmState, twinCheck } from "../lib/floor-plans/confirm";
-import { ringRects } from "../lib/floor-plans/dxf";
-import { emptyTakeoff, type Takeoff } from "../lib/floor-plans/calc";
+import { beamEndsInAir, ringRects } from "../lib/floor-plans/dxf";
+import { emptyTakeoff, type DxfAuto, type Takeoff } from "../lib/floor-plans/calc";
 import assert from "node:assert/strict";
 import { layoutFloor, type Face } from "@/lib/design-engine/floor-panels";
 import { PRESETS } from "@/lib/design-engine/layout-rules";
@@ -132,6 +133,20 @@ for (const sys of ["acoform", "tierod"] as const) {
   assert.equal(twin(4010, [0, 0, 300, 200])[0].sameSize, false);                                         // same name, other size: wrong drawing picked
   assert.equal(twin(4010, [0, 0, 600, 530], "PRJ TOWER-A 21ST FLOOR").length, 0);
   assert.deepEqual(ringRects([[0, 0], [3000, 0], [3000, 500], [500, 500], [500, 2000], [0, 2000]], 0.001), [[500, 3000], [500, 1500]]);   // L-shaped chajja
+}
+
+/* 13. beams: an end that touches nothing is reported; the 3D picture covers what is behind */
+{
+  const beam: Pt[] = [[0, 0], [3000, 0], [3000, 300], [0, 300]], wall = (x: number): Pt[] => [[x, -500], [x + 300, -500], [x + 300, 800], [x, 800]];
+  const base = { beamRings: [beam], columnRings: [] } as unknown as DxfAuto;
+  assert.equal(beamEndsInAir({ ...base, wallRings: [wall(-300), wall(3000)] }, 0.001).length, 0);
+  assert.deepEqual(beamEndsInAir({ ...base, wallRings: [wall(-300)] }, 0.001), [[3000, 150]]);
+  const corner: Pt[] = [[2700, 300], [3000, 300], [3000, 3000], [2700, 3000]];                        // corner joint: one beam ends on the side of the other
+  assert.equal(beamEndsInAir({ ...base, beamRings: [beam, corner], wallRings: [wall(-300), [[2500, 3000], [3200, 3000], [3200, 3300], [2500, 3300]]] }, 0.001).length, 0);
+  const c: [string, string, string, string] = ["", "", "", ""], box = (x: number, y: number, z0: number, z1: number) => outlineBoxes([[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]], z0, z1, c)[0];
+  assert.deepEqual(paintOrder([box(2, 0, 0, 3), box(0, 0, 1, 2)]), [1, 0]);                            // the wall in front is painted after the chajja behind it
+  assert.deepEqual(paintOrder([box(0, 0, 2, 3), box(0, 0, 0, 1)]), [1, 0]);                            // the upper one last
+  assert.equal(outlineBoxes([[0, 0], [3, 0], [3, 1], [1, 1], [1, 3], [0, 3]], 0, 1, c).length, 3);      // L shape keeps its shape
 }
 
 console.log("layout rules: all checks passed");

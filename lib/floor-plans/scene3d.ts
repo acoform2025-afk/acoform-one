@@ -17,7 +17,7 @@ export type Panel3 = { p: [number, number, number][]; k: Panel3Kind; c: string; 
 export type Scene3 = {
   H: number; slab: number; box: [number, number, number, number];
   walls: Poly2[]; slabPoly: Poly2[]; beams: { a: Pt; b: Pt; w: number; d: number }[];
-  cols: Pt[][]; beamSolids: { ring: Pt[]; d: number }[];
+  cols: Pt[][]; beamSolids: { ring: Pt[]; d: number; top?: number }[];   // top: a beam below the slab (stair landing), m above the floor
   steps: { c: [number, number, number]; s: [number, number, number]; rot: number }[];   // stair landings as boxes (centre, size x·y·z, rotation about y)
   stairSolids?: { prof: [number, number][]; o: [number, number]; u: [number, number]; ext: [number, number] }[];   // concrete of a flight: profile (s along the flight, y up) at plan point o, s-direction u, extruded across by ext
   panels: Panel3[]; mb: [Pt, Pt][]; keel?: { w: number; d: number }; zones: { code: string; at: Pt }[]; stats: { wall: number; deck: number; special: number };
@@ -68,7 +68,7 @@ function earClip(ring: Pt[]): Pt[][] {
 export function buildScene3(o: {
   zoneWalls: Pt[][]; zoneGaps: { a: Pt; b: Pt; thk: number }[]; decks: { pts: Pt[]; holes: Pt[][] }[];
   zones: Zone[]; faces: FaceLayout[]; mpp: number; floorHeight: number; slabMm: number; stdHeight: number; beamDepthMm: number;
-  cols?: Pt[][]; beams3?: { ring: Pt[]; d: number }[]; stairs?: [number, number, number, number][]; stairOrient?: ({ along: boolean; landHigh: boolean; upHigh?: boolean; spans?: [number, number][] } | null)[];
+  cols?: Pt[][]; beams3?: { ring: Pt[]; d: number; top?: number }[]; stairs?: [number, number, number, number][]; stairOrient?: ({ along: boolean; landHigh: boolean; upHigh?: boolean; spans?: [number, number][] } | null)[];
   stairGeo?: StairGeo[]; kickerMm?: number; scMm?: [number, number]; icMm?: number; ecMm?: number;
   openings?: { a: Pt; b: Pt; n: Pt; thk: number; door: boolean; sill: number; head: number; gap?: boolean; free?: boolean }[];
   arch?: { k: "rail" | "parapet" | "proj"; a?: Pt; b?: Pt; ring?: Pt[] }[];
@@ -224,7 +224,7 @@ export function buildScene3(o: {
   const bsW = (o.beamSideWidths ?? [600, 500, 450, 400, 300, 250, 200, 150, 100]).filter((w) => w > 0);
   const bbL = [1200, 1050, 900, 600, 300];
   for (const b3 of o.beams3 ?? []) {
-    const d = Math.max(slab, b3.d / 1000), h = d - slab; if (h <= 0.01 || b3.ring.length < 3) continue;
+    const d = Math.max(slab, b3.d / 1000), h = b3.top != null ? d : d - slab, T = b3.top ?? H; if (h <= 0.01 || b3.ring.length < 3) continue;
     const r = b3.ring, cx = r.reduce((x, q) => x + q[0], 0) / r.length, cy = r.reduce((x, q) => x + q[1], 0) / r.length;
     const hMm = Math.round(h * 1000);
     for (let i = 0; i < r.length; i++) {
@@ -237,7 +237,7 @@ export function buildScene3(o: {
       let t = 0;
       for (const pc of pieces) {
         const p0: Pt = [a[0] + ux * t, a[1] + uy * t]; t += pc.w / 1000; const p1: Pt = [a[0] + ux * Math.min(L, t), a[1] + uy * Math.min(L, t)];
-        panels.push({ p: [[p0[0], H - h, p0[1]], [p1[0], H - h, p1[1]], [p1[0], H, p1[1]], [p0[0], H, p0[1]]], k: "bside", c: `beam ${Math.round(b3.d)} deep · beam side panel BS ${hMm} × ${pc.w}${pc.custom ? " (made to size)" : ""} — soffit corner above, pinned to the beam bottom rail below`, n: [nx, 0, ny] });
+        panels.push({ p: [[p0[0], T - h, p0[1]], [p1[0], T - h, p1[1]], [p1[0], T, p1[1]], [p0[0], T, p0[1]]], k: "bside", c: `beam ${Math.round(b3.d)} deep · beam side panel BS ${hMm} × ${pc.w}${pc.custom ? " (made to size)" : ""} — soffit corner above, pinned to the beam bottom rail below`, n: [nx, 0, ny] });
       }
     }
     // bottom: the ring as a rectangle (beams are narrow strips), split along its length into standard bottom panels
@@ -250,7 +250,7 @@ export function buildScene3(o: {
     for (const pc of piecesB) {
       const s0 = tb, s1 = Math.min(Lb, tb + pc.w / 1000); tb = s1;
       const q = alongX ? [[x0 + s0, y0], [x0 + s1, y0], [x0 + s1, y1], [x0 + s0, y1]] : [[x0, y0 + s0], [x1, y0 + s0], [x1, y0 + s1], [x0, y0 + s1]];
-      panels.push({ p: q.map((v) => [v[0], H - h, v[1]] as [number, number, number]), k: "bbot", c: `beam ${Math.round(b3.d)} deep · beam bottom panel BB ${wb} × ${pc.w}${pc.custom ? " (made to size)" : ""} — pinned to both side panels, on beam prop heads`, n: [0, -1, 0] });
+      panels.push({ p: q.map((v) => [v[0], T - h, v[1]] as [number, number, number]), k: "bbot", c: `beam ${Math.round(b3.d)} deep · beam bottom panel BB ${wb} × ${pc.w}${pc.custom ? " (made to size)" : ""} — pinned to both side panels, on beam prop heads`, n: [0, -1, 0] });
     }
   }
   // lintel beams over the door / window gaps in the walls (no beam layer): the beam side panel on each face continues
@@ -506,11 +506,11 @@ export function buildScene3(o: {
   }
   // beam props: under every beam bottom along its length
   for (const b3 of o.beams3 ?? []) {
-    const d = Math.max(slab, b3.d / 1000), h = d - slab; if (h <= 0.01 || b3.ring.length < 3) continue;
+    const d = Math.max(slab, b3.d / 1000), h = b3.top != null ? d : d - slab, T = b3.top ?? H; if (h <= 0.01 || b3.ring.length < 3) continue;
     const xs2 = b3.ring.map((q) => q[0]), ys2 = b3.ring.map((q) => q[1]);
     const x0 = minOf(xs2), x1 = maxOf(xs2), y0 = minOf(ys2), y1 = maxOf(ys2), along = x1 - x0 >= y1 - y0;
     const L = along ? x1 - x0 : y1 - y0, n = Math.max(1, Math.ceil(L / 1.2));
-    for (let i = 0; i <= n; i++) { const t = 0.1 + (i * (L - 0.2)) / n; addProp(along ? x0 + t : (x0 + x1) / 2, along ? (y0 + y1) / 2 : y0 + t, H - h - 0.005, 1); }
+    for (let i = 0; i <= n; i++) { const t = 0.1 + (i * (L - 0.2)) / n; addProp(along ? x0 + t : (x0 + x1) / 2, along ? (y0 + y1) / 2 : y0 + t, T - h - 0.005, 1); }
   }
   // wall ties go THROUGH the wall: at the panel joints of one face, in rows up the wall, with their other end on the
   // opposite face (same position). Walers (2 rows) on both faces; push-pull props on one face of each wall.
@@ -612,7 +612,7 @@ export function buildScene3(o: {
   return {
     H, slab, box, walls: strip(walls), slabPoly: strip(slabM),
     beams: o.zoneGaps.map((g) => ({ a: g.a, b: g.b, w: Math.max(0.1, g.thk), d: Math.max(slab, o.beamDepthMm / 1000) })),
-    cols: (o.cols ?? []).filter((r) => r.length >= 3), beamSolids: (o.beams3 ?? []).filter((b) => b.ring.length >= 3).map((b) => ({ ring: b.ring, d: Math.max(slab, b.d / 1000) })), steps, stairSolids,
+    cols: (o.cols ?? []).filter((r) => r.length >= 3), beamSolids: (o.beams3 ?? []).filter((b) => b.ring.length >= 3).map((b) => ({ ring: b.ring, d: Math.max(slab, b.d / 1000), ...(b.top != null ? { top: b.top } : {}) })), steps, stairSolids,
     panels, mb: o.zones.flatMap((z) => z.mb), keel: { w: (o.midBeamMm ?? 150) / 1000, d: 0.1 }, zones: o.zones.map((z) => ({ code: z.code, at: zoneLabelAt(z) })),
     stats: { wall: wallN, deck: deckN, special },
     fit: fit.map((x) => ({ ...x, at: [r3(x.at[0]), r3(x.at[1])] as Pt, y: r3(x.y) })),

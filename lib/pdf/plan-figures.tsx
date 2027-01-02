@@ -11,6 +11,7 @@
 import { G, Line, Path, Polygon, Rect, Svg, Text as SvgText } from "@react-pdf/renderer";
 import type { Pt } from "@/lib/floor-plans/calc";
 import type { SheetGeo } from "./area-sheet-document";
+import { floorSolids, paintOrder } from "./floor-solids";
 import { minOf, maxOf } from "@/lib/util/minmax";
 
 export const FIG = {
@@ -70,71 +71,32 @@ export function PlanFigure({ geo, w, h, legend = true }: { geo: SheetGeo; w: num
   );
 }
 
-/** Isometric view: wall / parapet / column outlines extruded to their heights (metres), drawn back to front. */
+/** The typical floor in 3D, seen from the top-right corner of the plan; what is behind is covered by what is in front. */
 export function IsoFigure({ geo, H, parapetH, w, h, unitToM = 0.001, slabM = 0.15 }: { geo: SheetGeo; H: number; parapetH: number; w: number; h: number; unitToM?: number; slabM?: number }) {
-  // drawing units → metres, then isometric: X = (x − y)·cos30, Y = (x + y)·sin30 − z
-  const m = (p: Pt): [number, number] => [(p[0] - geo.box[0]) * unitToM, (p[1] - geo.box[1]) * unitToM];
-  const c30 = Math.cos(Math.PI / 6), s30 = Math.sin(Math.PI / 6);
-  const iso = (x: number, y: number, z: number): [number, number] => [(x - y) * c30, (x + y) * s30 - z];
-  type Face = { pts: [number, number][]; fill: string; stroke: string; depth: number };
-  const faces: Face[] = [];
-  const prism = (r: Pt[], z: number, fill: string, dark: string, darker: string, stroke: string, z0 = 0) => {
-    const P = r.map(m); const n = P.length; if (n < 3) return;
-    // winding so the side shading is consistent
-    let area = 0; for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n]; area += a[0] * b[1] - b[0] * a[1]; }
-    const ccw = area > 0;
-    for (let i = 0; i < n; i++) {
-      const a = P[i], b = P[(i + 1) % n];
-      const dx = b[0] - a[0], dy = b[1] - a[1];
-      const nx = ccw ? dy : -dy, ny = ccw ? -dx : dx;           // outward normal
-      if (nx + ny <= 0) continue;                                // faces away from the viewer (viewer at +x +y)
-      const shade = nx > ny ? dark : darker;
-      faces.push({ pts: [iso(a[0], a[1], z0), iso(b[0], b[1], z0), iso(b[0], b[1], z), iso(a[0], a[1], z)], fill: shade, stroke, depth: (a[0] + a[1] + b[0] + b[1]) / 2 });
-    }
-    faces.push({ pts: P.map((p) => iso(p[0], p[1], z)), fill, stroke, depth: P.reduce((s2, p) => s2 + p[0] + p[1], 0) / n + z * 0.01 + 50 });
-  };
-  for (const r of geo.slab) faces.push({ pts: r.map(m).map((p) => iso(p[0], p[1], 0)), fill: "#f3f4f6", stroke: "#9ca3af", depth: -1e9 });
-  for (const r of geo.walls) prism(r, H, "#c7d2fe", "#a5b4fc", "#818cf8", "#3730a3");
-  for (const r of geo.parapets ?? []) prism(r, parapetH, "#e9d5ff", "#d8b4fe", "#c084fc", "#7e22ce");
-  for (const r of geo.columns) prism(r, H, "#fde68a", "#fcd34d", "#f59e0b", "#b45309");
-  // beams hang under the slab: from the soffit (H) down by their depth below the slab
-  (geo.beams ?? []).forEach((r, i) => { const d = (geo.beamDepths?.[i] ?? 600) / 1000; prism(r, H, "#d6b48a", "#c19a6b", "#a47a4b", "#7c4a1e", Math.max(0, H - Math.max(0.1, d - slabM))); });
-  // staircases: every step a small block from the underside of the flight to its tread, and the landing at mid height
-  const block = (x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, c: [string, string, string, string]) => {
-    const d = (x0 + x1 + y0 + y1) / 2;
-    faces.push({ pts: [iso(x1, y0, z0), iso(x1, y1, z0), iso(x1, y1, z1), iso(x1, y0, z1)], fill: c[1], stroke: c[3], depth: d + 0.001 });
-    faces.push({ pts: [iso(x0, y1, z0), iso(x1, y1, z0), iso(x1, y1, z1), iso(x0, y1, z1)], fill: c[2], stroke: c[3], depth: d + 0.001 });
-    faces.push({ pts: [iso(x0, y0, z1), iso(x1, y0, z1), iso(x1, y1, z1), iso(x0, y1, z1)], fill: c[0], stroke: c[3], depth: d + 0.002 });
-  };
-  const GREEN: [string, string, string, string] = ["#86efac", "#4ade80", "#22c55e", "#15803d"];
-  for (const st of geo.stairs3 ?? []) {
-    const [bx0, by0] = m([st.box[0], st.box[1]]), [bx1, by1] = m([st.box[2], st.box[3]]), X = st.run === "x";
-    const lo = X ? bx0 : by0, hi = X ? bx1 : by1, v0 = X ? by0 : bx0, v1 = X ? by1 : bx1, len = hi - lo;
-    const going = Math.min(len - 0.8, st.goingM > 0 ? st.goingM : len - 0.42 * (v1 - v0)); if (!(going > 0.5)) continue;
-    const top = H + slabM, mid = top / 2, n = Math.max(3, Math.min(20, st.steps)), waist = 0.15;
-    // s = 0 at the floor end, rising towards the landing
-    const at = (s: number) => (st.landHigh ? lo + s : hi - s);
-    const put = (s0: number, s1: number, a: number, b: number, z0: number, z1: number) => { const p = at(s0), q = at(s1), u0 = Math.min(p, q), u1 = Math.max(p, q); if (X) block(u0, a, u1, b, z0, z1, GREEN); else block(a, u0, b, u1, z0, z1, GREEN); };
-    const off = X ? geo.box[1] : geo.box[0], spans = st.spans.map((v): [number, number] => [(v[0] - off) * unitToM, (v[1] - off) * unitToM]);
-    const firstLast = st.upHigh ?? false;                         // the first flight is on the "UP" arrow side
-    spans.forEach((sp, i) => {
-      const first = spans.length === 1 || (firstLast ? i === spans.length - 1 : i === 0), g = going / n, rise = mid / (n + 1);
-      for (let k = 0; k < n; k++) { const z = first ? rise * (k + 1) : top - rise * (k + 1); put(k * g, (k + 1) * g, sp[0], sp[1], Math.max(0, z - rise - waist), z); }
-    });
-    put(going, len, v0, v1, mid - 0.15, mid);
-  }
-  for (const c of geo.chajjas ?? []) { const z1 = c.lvl < 0 ? H + slabM + c.lvl / 1000 : c.lvl / 1000; if (z1 > 0) prism(c.ring, z1, "#e0f2fe", "#bae6fd", "#7dd3fc", "#0369a1", Math.max(0, z1 - c.thk / 1000)); }
-  faces.sort((a, b) => a.depth - b.depth);
-  const all = faces.flatMap((f) => f.pts);
+  const c30 = Math.cos(Math.PI / 6), iso = (x: number, y: number, z: number): [number, number] => [(y - x) * c30, (x + y) / 2 - z];
+  const S = floorSolids(geo, H, parapetH, unitToM, slabM), ground = geo.slab.map((r) => r.map((p) => iso((p[0] - geo.box[0]) * unitToM, (p[1] - geo.box[1]) * unitToM, 0)));
+  const all = [...ground.flat(), ...S.flatMap((b) => [iso(b.x0, b.y0, b.z1), iso(b.x1, b.y0, b.z0), iso(b.x0, b.y1, b.z0), iso(b.x1, b.y1, b.z0)])];
   if (!all.length) return null;
-  const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
-  const box: [number, number, number, number] = [minOf(xs), minOf(ys), maxOf(xs), maxOf(ys)];
-  const bw = Math.max(1e-6, box[2] - box[0]), bh = Math.max(1e-6, box[3] - box[1]), pad = 6;
-  const k = Math.min((w - 2 * pad) / bw, (h - 2 * pad) / bh), ox = pad + ((w - 2 * pad) - bw * k) / 2, oy = pad + ((h - 2 * pad) - bh * k) / 2;
-  const T = (p: [number, number]) => `${(ox + (p[0] - box[0]) * k).toFixed(1)},${(oy + (p[1] - box[1]) * k).toFixed(1)}`;
+  const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]), x0 = minOf(xs), y0 = minOf(ys), bw = Math.max(1e-6, maxOf(xs) - x0), bh = Math.max(1e-6, maxOf(ys) - y0), pad = 6;
+  const k = Math.min((w - 2 * pad) / bw, (h - 2 * pad) / bh), ox = pad + (w - 2 * pad - bw * k) / 2, oy = pad + (h - 2 * pad - bh * k) / 2;
+  const P = (p: [number, number]) => `${(ox + (p[0] - x0) * k).toFixed(2)} ${(oy + (p[1] - y0) * k).toFixed(2)}`, poly = (q: [number, number][]) => `M${q.map(P).join("L")}Z`, line = (a: [number, number], b: [number, number]) => `M${P(a)}L${P(b)}`;
   return (
     <Svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
-      {faces.map((f, i) => <Polygon key={i} points={f.pts.map(T).join(" ")} fill={f.fill} stroke={f.stroke} strokeWidth={0.35} />)}
+      {ground.map((r, i) => <Path key={`g${i}`} d={poly(r)} fill="#f3f4f6" stroke="#9ca3af" strokeWidth={0.35} />)}
+      {paintOrder(S).map((i) => {
+        const b = S[i], t = (x: number, y: number) => iso(x, y, b.z1), f = (x: number, y: number) => iso(x, y, b.z0);
+        const A = t(b.x0, b.y0), B = t(b.x1, b.y0), C = t(b.x1, b.y1), D = t(b.x0, b.y1);
+        const edges = [b.e[0] && line(A, D), b.e[1] && line(B, C), b.e[2] && line(A, B), b.e[3] && line(D, C), b.sx && line(f(b.x1, b.y0), f(b.x1, b.y1)), b.sy && line(f(b.x0, b.y1), f(b.x1, b.y1)),
+          b.v[0] && (b.sx || b.sy) && line(C, f(b.x1, b.y1)), b.v[1] && b.sx && line(B, f(b.x1, b.y0)), b.v[2] && b.sy && line(D, f(b.x0, b.y1))].filter(Boolean).join("");
+        return (
+          <G key={i}>
+            {b.sx ? <Path d={poly([B, C, f(b.x1, b.y1), f(b.x1, b.y0)])} fill={b.c[1]} stroke={b.c[1]} strokeWidth={0.1} /> : null}
+            {b.sy ? <Path d={poly([D, C, f(b.x1, b.y1), f(b.x0, b.y1)])} fill={b.c[2]} stroke={b.c[2]} strokeWidth={0.1} /> : null}
+            <Path d={poly([A, B, C, D])} fill={b.c[0]} stroke={b.c[0]} strokeWidth={0.1} />
+            {edges ? <Path d={edges} stroke={b.c[3]} strokeWidth={0.35} fill="none" /> : null}
+          </G>
+        );
+      })}
     </Svg>
   );
 }

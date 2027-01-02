@@ -123,6 +123,7 @@ export type DxfAuto = {
   wallPairs?: { byThk: Record<number, number>; unpaired: number };   // walls rebuilt from pairs of loose lines: face length (m) by thickness (mm), single lines left out (m)
   beamLineLength?: number;                          // total length of lines on beam layers without a size (= beam side length)
   beamSized?: { b: number; d: number; len: number; bottom: number; count: number; inner?: number; outer?: number; lintel?: number }[];   // inner / outer: side-face length (m) with / without slab beyond; lintel: length of beams that are wall lintels   // beams sized by their layer name: b, d mm; len m (clear of walls / columns); bottom m²
+  beamAir?: Pt[];                                   // beam ends that touch no wall, column or beam (drawing units): something there was not read
   beamRings?: Pt[][];                               // outlines of the sized beams (drawing units) — deck zones stop at them
   columnRings?: Pt[][];                             // outlines of the columns (drawing units)
   columns: { w: number; d: number; perimeter: number; area: number; round?: boolean }[];
@@ -149,6 +150,7 @@ export type DxfAuto = {
   beamSteps?: { n: number; free: number; area: number };   // beams changing depth along their line: steps found, those not on a support, their end (step) panel area m²
   beamMarksMissing?: string[];                      // beam marks on the floor that the beam schedule does not size
   stairsMeasured?: { box: [number, number, number, number]; flights: { width: number; treads: number; tread: number }[]; landingM2: number }[];   // flights read from the tread lines (mm)
+  beamRingLvl?: number[];                           // level of each beam ring's top: 0 = at the slab, < 0 = mm below the slab, > 0 = mm above this floor (landing beams)
   beamRingDepth?: number[];                         // mm, depth of each beam ring
   upstands?: { label: string; h: number; length: number; parapet?: boolean }[];   // upstand / planter walls on the slab: h mm, face length m (both faces)
   chajja?: { lvl: number; area: number; edge: number; thk: number; box: [number, number, number, number]; rings?: Pt[][]; rects?: [number, number][]; runs?: number[] }[];   // slabs outside the floor at another level: level mm, soffit m², free edges m, thickness mm (0 = not written)

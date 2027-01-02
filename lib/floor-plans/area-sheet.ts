@@ -125,7 +125,7 @@ export function sheetGeo(auto: DxfAuto | null): SheetGeo | null {
     stairs: auto.stairBoxes ?? [], columns: auto.columnRings ?? [], stairs3: stairs3(auto),
     chajjas: (auto.chajja ?? []).flatMap((c) => (c.rings ?? []).map((ring) => ({ ring, lvl: c.lvl, thk: c.thk || 150 }))),
     parapets: auto.parapetRings ?? [], edgeBeams: auto.edgeBeams ?? [],
-    beams: auto.beamRings ?? [], beamDepths: auto.beamRingDepth ?? [],
+    beams: auto.beamRings ?? [], beamDepths: auto.beamRingDepth ?? [], beamLvls: auto.beamRingLvl,
   };
 }
 

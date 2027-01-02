@@ -918,6 +918,7 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
             <canvas ref={canvasRef} className={isDxf ? "block" : "block shadow-md"} style={{ width: size?.w, height: size?.h, background: "#fff", opacity: isDxf ? 0 : 1 }} />
             {size ? (
               <svg className="pointer-events-none absolute inset-0" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`}>
+                {(auto?.beamAir ?? []).map((q, i) => { const f = frameRef.current; if (!f) return null; const [x, y] = f.toPx(q); return <circle key={`air${i}`} cx={x} cy={y} r={Math.max(9 / k, mpp ? 0.6 / mpp : 0)} fill="none" stroke="#dc2626" strokeWidth={3 / k} />; })}
                 {t.shapes.map((s) => {
                   const st = SHAPE_STYLE[s.kind]; const sel = s.id === selected;
                   const d = s.pts.map((p, i) => `${i ? "L" : "M"}${p[0]},${p[1]}`).join(" ") + (isOpen(s.kind) ? "" : " Z");

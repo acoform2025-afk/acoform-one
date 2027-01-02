@@ -164,9 +164,9 @@ export function Viewer3D({ scene, focus, stack }: { scene: Scene3; focus?: strin
           if (fl.slabPoly.length) G.slab.add(lift(extrude(fl.slabPoly, fl.slab, fl.H, COLOR.slab, 0.55)));
           if (fl.cols?.length) G.columns.add(lift(extrude(fl.cols.map((r) => [r]), fl.H, 0, COLOR.colC)));
           // beams drawn on the plan: their outline from the soffit down to the beam bottom
-          const byD = new Map<number, Scene3["walls"]>();
-          for (const b of fl.beamSolids ?? []) { const h = Math.round((b.d - fl.slab) * 1000) / 1000; if (h <= 0) continue; (byD.get(h) ?? byD.set(h, []).get(h)!).push([b.ring]); }
-          for (const [h, polys] of byD) G.beams.add(lift(extrude(polys, h, fl.H - h, COLOR.beam)));
+          const byD = new Map<string, Scene3["walls"]>();
+          for (const b of fl.beamSolids ?? []) { const h = Math.round((b.top != null ? b.d : b.d - fl.slab) * 1000) / 1000, k = `${h}|${b.top ?? fl.H}`; if (h <= 0) continue; (byD.get(k) ?? byD.set(k, []).get(k)!).push([b.ring]); }
+          for (const [k, polys] of byD) { const [h, top] = k.split("|").map(Number); G.beams.add(lift(extrude(polys, h, top - h, COLOR.beam))); }
           if (fl.steps?.length) {
             const mat = new THREE.MeshStandardMaterial({ color: 0xbfbab0, roughness: 0.9, transparent: true, opacity: 0.28, depthWrite: false });   // concrete of the stair, see-through so the formwork round it shows
             for (const st of fl.steps) { const m = new THREE.Mesh(new THREE.BoxGeometry(st.s[0], st.s[1], st.s[2]), mat); m.position.set(st.c[0], st.c[1], st.c[2]); m.rotation.y = st.rot; G.stairs.add(m); }

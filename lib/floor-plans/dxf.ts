@@ -2055,6 +2055,8 @@ export function dxfAuto(model: DxfModel, rolesIn: Record<string, LayerRole>, uni
   openWalls(res, u2, u);
   stairWells(res, u2, u);
   levelLayers(res, model, keep, u);
+  lowBeams(res, model, keep, u);
+  { const air = beamEndsInAir(res, u); if (air.length) res.beamAir = air; }
   return lowWallsFromTags(res, model.texts ?? [], keep, u);
 }
 
@@ -2089,26 +2091,84 @@ function stairWells(res: DxfAuto, u2: number, u: number) {
  * counted from the lines, but the wall is solid too — its top is not slab, and decks and the 3D need its body.
  */
 function openWalls(res: DxfAuto, u2: number, u: number) {
-  const have = (res.wallRings ?? []).filter((r) => r.length >= 3), out: Pt[][] = [];
+  const have = (res.wallRings ?? []).filter((r) => r.length >= 3), cand: Pt[][] = [], eps = 0.02 / u;
+  const A = (r: Pt[]) => Math.abs(polyArea(r)) * u2, mid = (r: Pt[]): Pt => [(minOf(r.map((q) => q[0])) + maxOf(r.map((q) => q[0]))) / 2, (minOf(r.map((q) => q[1])) + maxOf(r.map((q) => q[1]))) / 2];
   for (const l of res.wallLoose ?? []) {
     if (l.length < 4 || l.length > 40) continue;
-    const a = l[0], z = l[l.length - 1], r = Math.hypot(a[0] - z[0], a[1] - z[1]) * u < 0.01 ? l.slice(0, -1) : l; if (r.length < 4) continue;
-    const e = r[r.length - 1], dx = Math.abs(r[0][0] - e[0]) * u, dy = Math.abs(r[0][1] - e[1]) * u;
-    if (Math.min(dx, dy) > 0.02 && r.every((q, i) => !i || Math.min(Math.abs(q[0] - r[i - 1][0]), Math.abs(q[1] - r[i - 1][1])) * u < 0.02)) continue;   // a square-cornered wall is closed by a straight edge only
-    const A = Math.abs(polyArea(r)) * u2, P = polyLength(r, true) * u;
-    if (A < 0.05 || A > 12 || (2 * A) / P > 0.5 || (2 * A) / P < 0.03) continue;                                                 // mean thickness 30 … 500 mm: a wall, not a room
-    const c: Pt = [(r[0][0] + r[1][0]) / 2, (r[0][1] + r[1][1]) / 2], n: Pt = [r[1][1] - r[0][1], r[0][0] - r[1][0]], L = Math.hypot(n[0], n[1]) || 1;
-    const inn = [1, -1].map((k): Pt => [c[0] + (k * n[0] * 0.02) / u / L, c[1] + (k * n[1] * 0.02) / u / L]).find((q) => inside(q, r));
+    const a = l[0], z = l[l.length - 1]; let r = Math.hypot(a[0] - z[0], a[1] - z[1]) * u < 0.01 ? l.slice(0, -1) : l; if (r.length < 4) continue;
+    const e = r[r.length - 1], square = r.every((q, i) => !i || Math.min(Math.abs(q[0] - r[i - 1][0]), Math.abs(q[1] - r[i - 1][1])) < eps);
+    if (square && Math.min(Math.abs(a[0] - e[0]), Math.abs(a[1] - e[1])) > eps) {
+      // the corner itself is left open (a duct is fixed there): the last and the first side run on to meet in it
+      const lastH = Math.abs(e[1] - r[r.length - 2][1]) < eps, firstH = Math.abs(r[1][1] - a[1]) < eps; if (lastH === firstH) continue;
+      r = [...r, lastH ? [a[0], e[1]] : [e[0], a[1]]];
+    }
+    if (A(r) < 0.05 || A(r) > 12 || (2 * A(r)) / (polyLength(r, true) * u) > 0.5 || (2 * A(r)) / (polyLength(r, true) * u) < 0.03) continue;   // mean thickness 30 … 500 mm: a wall, not a room
+    const n: Pt = [r[1][1] - r[0][1], r[0][0] - r[1][0]], L = Math.hypot(n[0], n[1]) || 1, c: Pt = [(r[0][0] + r[1][0]) / 2, (r[0][1] + r[1][1]) / 2];
+    const inn = [1, -1].map((k): Pt => [c[0] + (k * n[0] * eps) / L, c[1] + (k * n[1] * eps) / L]).find((q) => inside(q, r));
     if (inn && have.some((h) => inside(inn, h))) continue;
-    out.push(r);
+    cand.push(r);
+  }
+  if (!cand.length) return;
+  // a box with a smaller box or a cut-out in it is a duct with thin sides: only the sides are wall
+  const within = (r: Pt[], o: Pt[]) => o !== r && A(o) < 0.97 * A(r) && A(o) > 0.25 * A(r) && inside(mid(o), r);
+  const voids = [...cand, ...have, ...(res.openingLoops ?? [])], out: Pt[][] = [];
+  const isVoid = new Set<Pt[]>(cand.filter((o) => cand.some((r) => within(r, o))));
+  for (const r of cand) {
+    if (isVoid.has(r)) continue;
+    const inn = voids.filter((o) => within(r, o)); if (!inn.length) { out.push(r); continue; }
+    try {
+      const xs = r.map((q) => q[0]), ys = r.map((q) => q[1]), cx = mid(inn[0])[0], b = [minOf(xs) - 1, minOf(ys) - 1, maxOf(xs) + 1, maxOf(ys) + 1];
+      const ringOnly = polygonClipping.difference([closeRing(r)], ...inn.map((o): Polygon => [closeRing(o)]));
+      // cut through the middle of the duct, so that every piece is a plain outline
+      for (const [x0, x1] of [[b[0], cx], [cx, b[2]]]) for (const pl of polygonClipping.intersection(ringOnly, [[[x0, b[1]], [x1, b[1]], [x1, b[3]], [x0, b[3]], [x0, b[1]]]])) { const q = pl[0].slice(0, -1) as Pt[]; if (A(q) >= 0.005) out.push(q); }
+    } catch { /* left out */ }
   }
   if (!out.length) return;
   res.wallOpenRings = out;
   try {
     const un = polygonClipping.union([closeRing(out[0])], ...out.slice(1).map((r): Polygon => [closeRing(r)]));
     const add = have.length ? polygonClipping.difference(un, ...have.map((r): Polygon => [closeRing(r)])) : un;
-    res.wallTopArea = (res.wallTopArea ?? 0) + add.reduce((s, poly) => s + poly.reduce((x, r, i) => x + (i ? -1 : 1) * Math.abs(polyArea(r.slice(0, -1) as Pt[])), 0), 0) * u2;
+    res.wallTopArea = (res.wallTopArea ?? 0) + add.reduce((t, poly) => t + poly.reduce((x, r, i) => x + (i ? -1 : 1) * Math.abs(polyArea(r.slice(0, -1) as Pt[])), 0), 0) * u2;
   } catch { /* odd outline: tops as before */ }
+}
+
+/** Landing beams of staircases lie below the slab: "B:700H@1732DN" on the beam, or a chajja fixed to its foot ("717.5UP"
+ *  outside the landing: foot at 717.5, so the top of a 700 beam is at 1417.5 above the floor). */
+function lowBeams(res: DxfAuto, model: DxfModel, keep: ((p: DxfPath) => boolean) | undefined, u: number) {
+  const rings = res.beamRings ?? []; if (!rings.length) return;
+  const lvl = rings.map(() => 0), e = 0.06 / u, bb = (r: Pt[]) => [minOf(r.map((q) => q[0])), minOf(r.map((q) => q[1])), maxOf(r.map((q) => q[0])), maxOf(r.map((q) => q[1]))];
+  const B = rings.map(bb);
+  for (const t of model.texts ?? []) {
+    const m = t.text.trim().match(/^B\s*[:=]\s*\d{3,4}\s*H\s*@\s*(\d{3,4}(?:\.\d+)?)\s*DN/i); if (!m || +m[1] < 300 || (keep && !keep({ layer: "", pts: [[t.x, t.y]], closed: false }))) continue;
+    const i = B.findIndex((b) => t.x >= b[0] - e && t.x <= b[2] + e && t.y >= b[1] - e && t.y <= b[3] + e); if (i >= 0) lvl[i] = -Number(m[1]);
+  }
+  for (const c of res.chajja ?? []) {
+    if (c.lvl <= 0) continue; const k = c.box, X = k[2] - k[0] >= k[3] - k[1], L = X ? k[2] - k[0] : k[3] - k[1];
+    B.forEach((b, i) => {
+      const gap = X ? Math.min(Math.abs(b[3] - k[1]), Math.abs(b[1] - k[3])) : Math.min(Math.abs(b[2] - k[0]), Math.abs(b[0] - k[2]));
+      const over = X ? Math.min(b[2], k[2]) - Math.max(b[0], k[0]) : Math.min(b[3], k[3]) - Math.max(b[1], k[1]);
+      if (gap <= e && over >= 0.6 * L && !lvl[i]) lvl[i] = c.lvl + (res.beamRingDepth?.[i] ?? 600);
+    });
+  }
+  if (lvl.some((v) => v)) res.beamRingLvl = lvl;
+}
+
+/** Beam ends that touch nothing — no wall, column or other beam within 40 mm. A beam is never like that on site, so each
+ *  is a wall or beam the reading missed (or a real cantilever). Returns the middle of every such end. */
+export function beamEndsInAir(res: DxfAuto, u: number): Pt[] {
+  const rings = (res.beamRings ?? []).filter((r) => r.length >= 3), e = 0.04 / u, out: Pt[] = [];
+  const box = (r: Pt[]) => [minOf(r.map((q) => q[0])), minOf(r.map((q) => q[1])), maxOf(r.map((q) => q[0])), maxOf(r.map((q) => q[1]))];
+  const solid = [...(res.wallRings ?? []), ...(res.wallOpenRings ?? []), ...(res.columnRings ?? []), ...rings].filter((r) => r.length >= 3).map((r) => ({ r, b: box(r) }));
+  const hit = (q: Pt, self: Pt[]) => solid.some((s) => s.r !== self && q[0] >= s.b[0] && q[0] <= s.b[2] && q[1] >= s.b[1] && q[1] <= s.b[3] && inside(q, s.r));
+  for (const r of rings) {
+    const b = box(r), w = b[2] - b[0], h = b[3] - b[1], X = w >= h, t = Math.min(w, h), L = Math.max(w, h); if (L * u < 0.5 || L < 1.5 * t) continue;
+    for (const hi of [false, true]) {
+      const end = X ? (hi ? b[2] : b[0]) : hi ? b[3] : b[1], s = hi ? 1 : -1, v0 = X ? b[1] : b[0], at = (along: number, across: number): Pt => (X ? [end + s * along, v0 + across] : [v0 + across, end + s * along]);
+      const probe: Pt[] = []; for (const f of [0.04, 0.2, 0.35, 0.5, 0.65, 0.8, 0.96]) probe.push(at(e, f * t)); for (const d of [0.1, 0.3, 0.6, 0.9]) probe.push(at(-d * t, -e), at(-d * t, t + e));
+      if (!probe.some((q) => hit(q, r))) out.push(at(0, t / 2));
+    }
+  }
+  return out;
 }
 
 /** A square-cornered outline cut into the fewest strips: [width, length] in mm, width ≤ length. */

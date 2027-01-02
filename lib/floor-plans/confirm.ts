@@ -82,6 +82,7 @@ export function heightItems(model: DxfModel, t: Takeoff, auto: DxfAuto | null, u
   if (lone >= 1) out.push({ id: "lone", label: "Beams without a size", value: `${lone.toFixed(0)} m taken as ${def} mm deep`, from: "These beam lines have no size written near them.", sev: most ? "check" : "gap" });
   if (auto?.beamMarksMissing?.length && !most) out.push({ id: "marks", label: "Beams not in the schedule", value: auto.beamMarksMissing.slice(0, 12).join(", "), from: "The beam schedule gives no size for these marks.", sev: "gap" });
   if (!by.size && lone < 1 && !(t.beams ?? []).length && !t.shapes.some((s) => s.kind === "beam")) out.push({ id: "beams", label: "Beams", value: "None found", from: "Beams over door and window openings are estimated.", sev: "check" });
+  if (auto?.beamAir?.length) out.push({ id: "air", label: "Beam ends touching nothing", value: `${auto.beamAir.length}`, from: "A wall, column or beam was not read there. They are ringed red on the drawing.", sev: "gap" });
   // stairs
   const st = auto?.stairCount ?? 0, read = (auto?.stairsMeasured ?? []).filter((m) => m.flights.length).length;
   const word = texts.some((x) => /\bstair/i.test(x.text) && (!keep || keep({ pts: [[x.x, x.y]] })));

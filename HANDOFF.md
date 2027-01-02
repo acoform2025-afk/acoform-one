@@ -271,3 +271,7 @@ returns and repairs.
 - `zones.ts safeDiff`: a set that breaks polygon-clipping is cut piece by piece with a sub-millimetre nudge. Before, Tower A lost all 44 cut-outs (156 m² deck too much).
 - Quotation 3D (`IsoFigure`): staircases (green, `SheetGeo.stairs3`) and chajjas (light blue).
 - PRJ-126: contact A 4,027.11 / B 4,028.86 m² (stairs 4 × 100 m²); panels A 4,070 / B 4,073 m².
+- Beam ends in air: `beamEndsInAir` → `auto.beamAir`, red point in Confirm drawing + red ring on the plan. Must be 0 on a right reading.
+- `openWalls` closes a wall whose corner is left open and keeps ducts hollow (thin sides only).
+- `lowBeams` → `auto.beamRingLvl`: landing beams at their own level ("B:700H@1732DN", or the chajja at their foot).
+- `IsoFigure`: boxes + `paintOrder` (hidden parts covered). Before 2 Jan 2027 it was a mirror image of the plan.
