@@ -1,4 +1,5 @@
 /** Self-check of the wall layout rules. Run: npx tsx tests/layout.test.ts */
+import { civilRules, trimBeamsAtWalls } from "@/lib/floor-plans/civil-rules";
 import { outlineBoxes, paintOrder } from "../lib/pdf/floor-solids";
 import { confirmKey, confirmState, twinCheck } from "../lib/floor-plans/confirm";
 import { beamEndsInAir, ringRects } from "../lib/floor-plans/dxf";
@@ -144,9 +145,25 @@ for (const sys of ["acoform", "tierod"] as const) {
   const corner: Pt[] = [[2700, 300], [3000, 300], [3000, 3000], [2700, 3000]];                        // corner joint: one beam ends on the side of the other
   assert.equal(beamEndsInAir({ ...base, beamRings: [beam, corner], wallRings: [wall(-300), [[2500, 3000], [3200, 3000], [3200, 3300], [2500, 3300]]] }, 0.001).length, 0);
   const c: [string, string, string, string] = ["", "", "", ""], box = (x: number, y: number, z0: number, z1: number) => outlineBoxes([[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]], z0, z1, c)[0];
-  assert.deepEqual(paintOrder([box(2, 0, 0, 3), box(0, 0, 1, 2)]), [1, 0]);                            // the wall in front is painted after the chajja behind it
-  assert.deepEqual(paintOrder([box(0, 0, 2, 3), box(0, 0, 0, 1)]), [1, 0]);                            // the upper one last
+  assert.deepEqual(paintOrder([box(2, 2, 0, 3), box(0, 0, 1, 2)]), [1, 0]);                            // the wall in front is painted after the chajja behind it
+  assert.deepEqual(paintOrder([box(0, 0, 1.2, 2), box(0, 0, 0, 1)]), [1, 0]);                            // the upper one last
   assert.equal(outlineBoxes([[0, 0], [3, 0], [3, 1], [1, 1], [1, 3], [0, 3]], 0, 1, c).length, 3);      // L shape keeps its shape
+}
+
+/* 14. building rules: beams stop at the wall face; readings that cannot be right are reported */
+{
+  const R = (x0: number, y0: number, x1: number, y1: number): Pt[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const a = { wallRings: [R(0, 0, 300, 3000), R(5000, 0, 5300, 3000)], columnRings: [], beamRings: [R(0, 1000, 5000, 1300), R(50, 2000, 250, 2300), R(300, 2000, 5000, 2300)], beamRingDepth: [600, 450, 150] } as unknown as DxfAuto;
+  trimBeamsAtWalls(a, 0.001);
+  assert.deepEqual(a.beamRingDepth, [600, 150]);                                                         // the stub inside the wall is gone, its depth with it
+  assert.equal(Math.min(...a.beamRings![0].map((q) => q[0])), 300);
+  const bad = (x: DxfAuto, fl = 3000) => civilRules(x, 0.001, fl, 125).filter((r) => r.sev !== "ok").map((r) => r.id);
+  assert.deepEqual(bad(a), ["depth"]);                                                                   // 4.7 m on 150 deep
+  assert.deepEqual(bad({ ...a, beamRingDepth: [600, 450], openingLoops: [R(1000, 500, 3000, 2500)] }), ["hole"]);
+  const st = (treads: number, width: number) => ({ stairsMeasured: [{ box: [0, 0, 3000, 5000], flights: [0, 1].map(() => ({ width, treads, tread: 300 })) }] }) as unknown as DxfAuto;
+  assert.deepEqual(bad(st(9, 1500), 3150), []);
+  assert.deepEqual(bad(st(5, 1500), 3150), ["stair"]);
+  assert.deepEqual(bad(st(9, 700), 3150), ["stair"]);
 }
 
 console.log("layout rules: all checks passed");

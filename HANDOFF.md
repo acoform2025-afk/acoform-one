@@ -271,6 +271,7 @@ returns and repairs.
 - `zones.ts safeDiff`: a set that breaks polygon-clipping is cut piece by piece with a sub-millimetre nudge. Before, Tower A lost all 44 cut-outs (156 m² deck too much).
 - Quotation 3D (`IsoFigure`): staircases (green, `SheetGeo.stairs3`) and chajjas (light blue).
 - PRJ-126: contact A 4,027.11 / B 4,028.86 m² (stairs 4 × 100 m²); panels A 4,070 / B 4,073 m².
+- Building rules: `lib/floor-plans/civil-rules.ts`. `trimBeamsAtWalls` (beams cut at wall faces, stubs inside walls dropped) runs in `dxfAuto`; `civilRules` (beam supported, no beam over an opening, span/depth ≤ 26, slab bay ≤ 45 × slab, stair riser/going/width) is section 4 of Confirm drawing, with Show buttons and red rings. Limits in `LIMITS` are reading checks, not design.
 - Beam ends in air: `beamEndsInAir` → `auto.beamAir`, red point in Confirm drawing + red ring on the plan. Must be 0 on a right reading.
 - `openWalls` closes a wall whose corner is left open and keeps ducts hollow (thin sides only).
 - `lowBeams` → `auto.beamRingLvl`: landing beams at their own level ("B:700H@1732DN", or the chajja at their foot).

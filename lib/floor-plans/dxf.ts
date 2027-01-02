@@ -2,6 +2,7 @@
  * Reads an AutoCAD DXF floor plan in the browser (dxf-parser, MIT) and turns it into simple paths per layer,
  * a picture of the plan, and automatic quantities per layer role (walls / columns / slab outline / openings).
  */
+import { trimBeamsAtWalls } from "./civil-rules";
 import DxfParser from "dxf-parser";
 import { hexBytes, oleTable } from "./ole-table";
 import polygonClipping, { type MultiPolygon, type Polygon } from "polygon-clipping";
@@ -2055,6 +2056,7 @@ export function dxfAuto(model: DxfModel, rolesIn: Record<string, LayerRole>, uni
   openWalls(res, u2, u);
   stairWells(res, u2, u);
   levelLayers(res, model, keep, u);
+  trimBeamsAtWalls(res, u);
   lowBeams(res, model, keep, u);
   { const air = beamEndsInAir(res, u); if (air.length) res.beamAir = air; }
   return lowWallsFromTags(res, model.texts ?? [], keep, u);

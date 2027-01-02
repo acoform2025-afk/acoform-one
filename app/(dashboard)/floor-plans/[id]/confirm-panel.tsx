@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Check, CircleAlert, Loader2, TriangleAlert } from "lucide-react";
-import { fmtArea } from "@/lib/floor-plans/calc";
+import { fmtArea, type Pt } from "@/lib/floor-plans/calc";
+import type { RuleResult } from "@/lib/floor-plans/civil-rules";
 import type { ConfirmItem, ConfirmState, Sev, TwinResult, WallLayer } from "@/lib/floor-plans/confirm";
 
 export type WallKind = "rcc" | "block" | "ignore";
@@ -14,10 +15,11 @@ const ICON: Record<Sev, React.ReactNode> = {
 };
 
 /** The first step on a plan: plan, walls, heights, beams — each with where it was read — then one Confirm button. */
-export function ConfirmPanel({ state, at, by, planTitle, planSize, planSev, planNote, onPickShell, onChoose, layers, onLayer, onLook, looking, items, onFix, twins, canEdit, busy, onConfirm }: {
+export function ConfirmPanel({ state, at, by, planTitle, planSize, planSev, planNote, onPickShell, onChoose, layers, onLayer, onLook, looking, items, onFix, rules, onRule, twins, canEdit, busy, onConfirm }: {
   state: ConfirmState; at?: string; by?: string; planTitle: string | null; planSize: string; planSev: Sev; planNote: string;
   onPickShell?: () => void; onChoose: () => void;
   layers: WallLayer[]; onLayer: (name: string, k: WallKind) => void; onLook: (name: string | null) => void; looking: string | null;
+  rules: RuleResult[]; onRule: (at: Pt) => void;
   items: ConfirmItem[]; onFix: (f: NonNullable<ConfirmItem["fix"]>) => void; twins: TwinResult[]; canEdit: boolean; busy: boolean; onConfirm: () => void;
 }) {
   const [open, setOpen] = useState(state !== "yes");
@@ -26,8 +28,9 @@ export function ConfirmPanel({ state, at, by, planTitle, planSize, planSev, plan
     ...(planSev !== "ok" ? [{ id: "plan", key: `${planTitle}|${planNote}` }] : []),
     ...layers.filter((l) => l.doubt).map((l) => ({ id: `l:${l.name}`, key: l.role })),
     ...items.filter((i) => i.sev === "gap").map((i) => ({ id: i.id, key: `${i.value}|${i.from}` })),
+    ...rules.filter((r) => r.sev !== "ok").map((r) => ({ id: `r:${r.id}`, key: `${r.at.length}|${r.note}` })),
     ...twins.filter((w) => w.diffPct > 1).map((w) => ({ id: `t:${w.id}`, key: w.diffPct.toFixed(1) })),
-  ], [planSev, planTitle, planNote, layers, items, twins]);
+  ], [planSev, planTitle, planNote, layers, items, rules, twins]);
   const ticked = (id: string) => { const p = points.find((x) => x.id === id); return !!p && seen[id] === p.key; };
   const left = points.filter((p) => seen[p.id] !== p.key).length;
   const tick = (id: string, label: string) => canEdit && points.some((p) => p.id === id) ? (
@@ -89,9 +92,25 @@ export function ConfirmPanel({ state, at, by, planTitle, planSize, planSev, plan
               ))}
             </ul>
           </div>
+          {rules.length ? (
+            <div>
+              <h4 className="text-xs font-semibold text-graphite-200">4. Building rules</h4>
+              <ul className="mt-1 space-y-1.5">
+                {rules.map((r) => (
+                  <li key={r.id} className="flex gap-2">{ICON[r.sev]}
+                    <div className="min-w-0 flex-1 text-xs"><div className="text-graphite-100">{r.rule}</div>
+                      {r.sev !== "ok" ? <><div className={r.sev === "gap" ? "text-signal-red" : "text-signal-amber"}>{r.note}</div>
+                        <div className="mt-1 flex flex-wrap gap-1">{r.at.slice(0, 8).map((q, i) => <button key={i} type="button" onClick={() => onRule(q)} className="rounded border border-graphite-600 px-1.5 py-0.5 text-[11px] text-graphite-200">Show {i + 1}</button>)}</div>
+                        {tick(`r:${r.id}`, "I have checked these, they are right")}</> : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {twins.length ? (
             <div>
-              <h4 className="text-xs font-semibold text-graphite-200">4. Twin tower</h4>
+              <h4 className="text-xs font-semibold text-graphite-200">5. Twin tower</h4>
               {twins.map((w) => (
                 <div key={w.id} className="mt-1 flex gap-2">{ICON[w.diffPct > 1 ? "gap" : "ok"]}
                   <div className="min-w-0 flex-1 text-xs text-graphite-100">

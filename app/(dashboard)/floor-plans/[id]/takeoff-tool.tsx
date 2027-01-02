@@ -11,6 +11,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { ScopePanel } from "./scope-panel";
 import { ConfirmPanel, type WallKind } from "./confirm-panel";
+import { civilRules } from "@/lib/floor-plans/civil-rules";
 import { confirmKey, confirmState, heightItems, twinCheck, wallLayers, type TwinPlan } from "@/lib/floor-plans/confirm";
 import { BuildingPanel, type SiblingPlan } from "./building-panel";
 import { parseLevelName, readBuilding, type Building } from "@/lib/floor-plans/building";
@@ -503,7 +504,7 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
     const m = modelRef.current, f = frameRef.current; if (!isDxf || !m || !t.dxf || !size || !t.dxf.region || !f) return null;
     const r = t.dxf.region, u = UNIT_TO_M[t.dxf.units];
     const keep = (p: { pts: Pt[] }) => p.pts.every((q) => { const [x, y] = f.toPx(q); return x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]; });
-    return { layers: wallLayers(m, t, u, keep), items: heightItems(m, t, auto, u, project, plan.name, keep) };
+    return { layers: wallLayers(m, t, u, keep), items: heightItems(m, t, auto, u, project, plan.name, keep), rules: auto ? civilRules(auto, u, (t.params.floorHeight || 3) * 1000, Number(t.params.slabMm) || 0) : [] };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDxf, size, t.dxf, t.params, t.beams, auto, project]);
   const twins = useMemo(() => twinCheck({ id: plan.id, name: plan.name, t, totals: totals as unknown as Record<string, unknown> }, twinPlans), [plan.id, plan.name, t, totals, twinPlans]);
@@ -918,7 +919,7 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
             <canvas ref={canvasRef} className={isDxf ? "block" : "block shadow-md"} style={{ width: size?.w, height: size?.h, background: "#fff", opacity: isDxf ? 0 : 1 }} />
             {size ? (
               <svg className="pointer-events-none absolute inset-0" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`}>
-                {(auto?.beamAir ?? []).map((q, i) => { const f = frameRef.current; if (!f) return null; const [x, y] = f.toPx(q); return <circle key={`air${i}`} cx={x} cy={y} r={Math.max(9 / k, mpp ? 0.6 / mpp : 0)} fill="none" stroke="#dc2626" strokeWidth={3 / k} />; })}
+                {(confirm?.rules ?? []).flatMap((x) => x.at).map((q, i) => { const f = frameRef.current; if (!f) return null; const [x, y] = f.toPx(q); return <circle key={`air${i}`} cx={x} cy={y} r={Math.max(9 / k, mpp ? 0.6 / mpp : 0)} fill="none" stroke="#dc2626" strokeWidth={3 / k} />; })}
                 {t.shapes.map((s) => {
                   const st = SHAPE_STYLE[s.kind]; const sel = s.id === selected;
                   const d = s.pts.map((p, i) => `${i ? "L" : "M"}${p[0]},${p[1]}`).join(" ") + (isOpen(s.kind) ? "" : " Z");
@@ -1063,6 +1064,7 @@ export function TakeoffTool({ plan, tenantId, canEdit: canEditProp, quotes, desi
             onChoose={() => { if (size) fit(size.w, size.h); setChoosing(true); }}
             layers={confirm.layers} onLayer={setWallKind} onLook={lookAt} looking={looking}
             items={confirm.items} onFix={(x) => update((p) => ({ ...p, params: { ...p.params, ...(x.floorMm ? { floorHeight: x.floorMm / 1000 } : {}), ...(x.slabMm ? { slabMm: x.slabMm } : {}) } }))}
+            rules={confirm.rules} onRule={(q) => { const f = frameRef.current; if (!f) return; const [x, y] = f.toPx(q), d = mpp ? 4 / mpp : 40; fitBox([x - d, y - d, x + d, y + d]); }}
             twins={twins} onConfirm={() => { lookAt(null); update((p) => ({ ...p, confirmed: { at: new Date().toISOString(), key: confirmKey(p) } })); setAutoSave(true); }} />
         ) : null}
 
